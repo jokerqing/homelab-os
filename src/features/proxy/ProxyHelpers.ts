@@ -116,7 +116,15 @@ export function canCloseFlow(f: LiveFlow): boolean {
   return f.controllable !== false && f.source !== "gateway" && !f.id.startsWith("gw:");
 }
 
-export function proxyOptionPriority(name: string): number {
+export function isSelfHostedNode(node: { name: string; selfHosted?: boolean; subtag?: string }): boolean {
+  if (typeof node.selfHosted === "boolean") return node.selfHosted;
+  if (node.subtag) return false;
+  return /自建|self|reality|私有|home-vps/i.test(node.name) || Boolean(nodeProvider(node.name));
+}
+
+export function proxyOptionPriority(name: string, meta?: { selfHosted?: boolean; subtag?: string }): number {
+  if (meta?.selfHosted === true) return 0;
+  if (meta?.selfHosted === false || Boolean(meta?.subtag)) return 3;
   const s = name.toLowerCase();
   if (/自建|self|reality|私有|home-vps/.test(s) || nodeProvider(name)) return 0;
   if (/香港|hong\s*kong|\bhk\b|新加坡|singapore|\bsg\b|日本|japan|tokyo|\bjp\b|台湾|taiwan|\btw\b/.test(s)) return 1;
@@ -130,8 +138,8 @@ export function sortOptionsForGroup(
   nodeMap: Map<string, NetworkSnapshot["usNodes"][number]>,
 ): string[] {
   return [...options].sort((a, b) => {
-    const pa = proxyOptionPriority(a);
-    const pb = proxyOptionPriority(b);
+    const pa = proxyOptionPriority(a, nodeMap.get(a));
+    const pb = proxyOptionPriority(b, nodeMap.get(b));
     if (pa !== pb) return pa - pb;
     const da = nodeMap.get(a)?.latencyMs || 99999;
     const db = nodeMap.get(b)?.latencyMs || 99999;
@@ -165,15 +173,20 @@ export function computeProtocolBreakdown(flows: LiveFlow[]) {
 }
 
 export function coreNodesForOverview(nodes: NetworkSnapshot["usNodes"]) {
-  return [...nodes]
-    .filter((n) => !/^(PASS-RULE|DIRECT|REJECT)$/i.test(n.name.trim()))
+  const filtered = nodes.filter(
+    (n) => !/^(PASS-RULE|DIRECT|REJECT)$/i.test(n.name.trim()) && n.selfHosted !== false && !n.subtag,
+  );
+  const hasExplicitSelf = filtered.some((n) => n.selfHosted === true);
+  const pool = hasExplicitSelf ? filtered.filter((n) => n.selfHosted === true) : filtered;
+  return [...pool]
     .sort((a, b) => {
-      const pa = proxyOptionPriority(a.name);
-      const pb = proxyOptionPriority(b.name);
+      const pa = proxyOptionPriority(a.name, a);
+      const pb = proxyOptionPriority(b.name, b);
       if (pa !== pb) return pa - pb;
       const aLat = typeof a.latencyMs === "number" && a.latencyMs > 0 ? a.latencyMs : Number.POSITIVE_INFINITY;
       const bLat = typeof b.latencyMs === "number" && b.latencyMs > 0 ? b.latencyMs : Number.POSITIVE_INFINITY;
-      return aLat - bLat;
+      if (aLat !== bLat) return aLat - bLat;
+      return a.name.localeCompare(b.name, "zh-CN");
     })
-    .slice(0, 6);
+    .slice(0, hasExplicitSelf ? 12 : 6);
 }

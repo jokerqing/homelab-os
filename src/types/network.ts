@@ -232,6 +232,8 @@ export interface UsNode {
   uptimePct?: number;
   trafficGb: number;
   connections: number;
+  selfHosted?: boolean;
+  subtag?: string;
 }
 
 export interface ProxyGroup {

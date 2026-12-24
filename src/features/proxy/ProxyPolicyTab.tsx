@@ -77,7 +77,7 @@ function PolicyNodeGrid({
         const active = opt === group.selected;
         const resolved = selectionPath(opt, selectionMap).at(-1) ?? opt;
         const node = nodeMap.get(resolved) ?? nodeMap.get(opt);
-        const tier = proxyOptionPriority(opt);
+        const tier = proxyOptionPriority(opt, node);
         const canPick = group.mode === "select" && !active && node?.status !== "tripped" && !switchingGroupId;
 
         return (

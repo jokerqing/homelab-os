@@ -312,6 +312,8 @@ export interface LiveTelemetryPayload {
         all?: string[];
         alive?: boolean;
         hidden?: boolean;
+        selfHosted?: boolean;
+        subtag?: string;
         history?: Array<{ time?: string; delay?: number }>;
       }
     >;

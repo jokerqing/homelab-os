@@ -96,3 +96,23 @@ test("client trends use distinct live samples from the same device and missing s
   assert.deepEqual(sample(two, 5000, { online: false }).clients[0].historyRx, []);
   assert.deepEqual(sample(two, 5000, { mac: "02:00:00:00:00:02", rxMbps: 3 }).clients[0].historyRx, [3]);
 });
+
+test("coreNodesForOverview excludes subscription nodes and prioritizes self-hosted core nodes", async (t) => {
+  const vite = await createServer({
+    configFile: false, appType: "custom", optimizeDeps: { noDiscovery: true }, esbuild: { jsx: "automatic" },
+    server: { middlewareMode: true, watch: null, hmr: false, ws: false },
+  });
+  t.after(() => vite.close());
+  const { coreNodesForOverview, isSelfHostedNode, proxyOptionPriority } = await vite.ssrLoadModule("/src/features/proxy/ProxyHelpers.ts");
+  const nodes = [
+    { id: "sub1", name: "🇭🇰 香港 Reality 01", provider: "VLESS", region: "HK", countryCode: "HK", asn: "VLESS", latencyMs: 12, status: "healthy", role: "VLESS", probeMode: "generate_204", trafficGb: 0, connections: 0, selfHosted: false, subtag: "mesl" },
+    { id: "self1", name: "hko_cnix", provider: "VLESS", region: "HK", countryCode: "HK", asn: "VLESS", latencyMs: 25, status: "healthy", role: "VLESS", probeMode: "generate_204", trafficGb: 0, connections: 0, selfHosted: true },
+    { id: "self2", name: "us_direct", provider: "VLESS", region: "US", countryCode: "US", asn: "VLESS", latencyMs: 150, status: "healthy", role: "VLESS", probeMode: "generate_204", trafficGb: 0, connections: 0, selfHosted: true },
+  ];
+  const core = coreNodesForOverview(nodes);
+  assert.deepEqual(core.map((n) => n.name), ["hko_cnix", "us_direct"]);
+  assert.equal(isSelfHostedNode(nodes[0]), false);
+  assert.equal(isSelfHostedNode(nodes[1]), true);
+  assert.equal(proxyOptionPriority(nodes[0].name, nodes[0]), 3);
+  assert.equal(proxyOptionPriority(nodes[1].name, nodes[1]), 0);
+});

@@ -369,8 +369,13 @@ export function mergeLiveTelemetry(
           uptimePct: tripped ? 0 : undefined,
           trafficGb: 0,
           connections: 0,
+          selfHosted: typeof info.selfHosted === "boolean" ? info.selfHosted : undefined,
+          subtag: typeof info.subtag === "string" && info.subtag.trim() ? info.subtag.trim() : undefined,
         });
       }
+    }
+    if (nextUsNodesRaw.some((n) => n.selfHosted === true)) {
+      nextUsNodesRaw.sort((a, b) => Number(b.selfHosted === true) - Number(a.selfHosted === true));
     }
   }
 

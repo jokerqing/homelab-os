@@ -36,7 +36,6 @@ INTERNAL_SPEEDTEST_GROUP = "speedtest"
 INTERNAL_SPEEDTEST_DSCP = 49
 GROUP_DSCP_BASE = 32
 DEFAULT_GROUP_DSCP_MAP: dict[str, int] = {
-    "hk": 32,
     "jp": 33,
     "tw": 34,
     "hk-o": 35,
@@ -595,13 +594,8 @@ class DaeBridgeState:
     def probe_nodes(self, names: list[str] | None = None) -> dict[str, int]:
         with self.lock:
             all_nodes = dict(self.parsed.get("allNodes", {}))
-            groups = list(self.parsed.get("groups", []))
         if names is None:
-            wanted: set[str] = {n for n, info in all_nodes.items() if info.get("selfHosted")}
-            for g in groups:
-                for c in g["candidates"][:4]:
-                    wanted.add(c["name"])
-            target_names = sorted(wanted)
+            target_names = sorted(n for n, info in all_nodes.items() if info.get("selfHosted"))
         else:
             target_names = [n for n in names if n in all_nodes]
         results: dict[str, int] = {}
@@ -709,6 +703,8 @@ class DaeBridgeState:
                 "type": n.get("type", "VLESS"),
                 "history": hist,
                 "udp": True,
+                "selfHosted": bool(n.get("selfHosted")),
+                "subtag": n.get("subtag", ""),
             }
         for g in user_groups:
             winner = self._group_winner(g, delays)
@@ -726,11 +722,14 @@ class DaeBridgeState:
         st_group = next((g for g in all_groups if g["name"] == INTERNAL_SPEEDTEST_GROUP), None)
         if st_group is not None:
             cur_leaf = st_group["candidates"][0]["name"] if st_group.get("candidates") else ""
+            ordered_leaves = [k for k, v in all_nodes.items() if v.get("selfHosted")] + [
+                k for k, v in all_nodes.items() if not v.get("selfHosted")
+            ]
             proxies[INTERNAL_SPEEDTEST_GROUP] = {
                 "name": INTERNAL_SPEEDTEST_GROUP,
                 "type": "Selector",
                 "now": cur_leaf,
-                "all": list(all_nodes.keys()),
+                "all": ordered_leaves,
                 "history": [],
                 "udp": True,
                 "hidden": True,

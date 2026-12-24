@@ -36,7 +36,7 @@ import {
   coreNodesForOverview,
   formatChartStartClock,
   formatPeakMbpsLabel,
-  proxyOptionPriority,
+  isSelfHostedNode,
   windowTotals,
   type ProxySubTab,
 } from "./ProxyHelpers";
@@ -215,7 +215,7 @@ function ProxyOverviewRail({
         </div>
         <div className="flex flex-col">
           {coreNodesList.map((n) => {
-            const isSelf = proxyOptionPriority(n.name) === 0;
+            const isSelf = isSelfHostedNode(n);
             return (
               <button
                 key={n.id}
