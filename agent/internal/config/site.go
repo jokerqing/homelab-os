@@ -86,6 +86,7 @@ type SiteConfig struct {
 	Autopilot       AutopilotConfig          `json:"autopilot,omitempty"`
 	SpeedTest       SpeedTestConfig          `json:"speedTest,omitempty"`
 	ProxyView       ProxyViewConfig          `json:"proxyView,omitempty"`
+	RouterOS        RouterOSConfig           `json:"routeros,omitempty"`
 
 	// Fail-closed corruption markers populated when site.json exists on disk
 	// but fails to read or parse. Never serialized.
@@ -94,6 +95,7 @@ type SiteConfig struct {
 
 	// Precomputed lookup state populated by normalize().
 	lanNet         *net.IPNet
+	clientNets     []*net.IPNet
 	allowedHostSet map[string]bool
 	speedHostSet   map[string]bool
 	privateDomSet  map[string]bool
@@ -270,6 +272,7 @@ func (s *SiteConfig) normalize() {
 		}
 	}
 	s.normalizeStorage()
+	s.normalizeRouterOS()
 	// Longer keys match before shorter substrings (e.g. "master-bath" before "master").
 	sort.Slice(s.roomKeysSorted, func(i, j int) bool {
 		if len(s.roomKeysSorted[i]) != len(s.roomKeysSorted[j]) {

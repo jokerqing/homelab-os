@@ -22,12 +22,15 @@ import (
 const AgentVersion = "1.0.0"
 
 type Config struct {
-	ListenAddr   string
-	StaticDir    string
-	DataDir      string
-	DockerSocket string
-	MihomoURL    string
-	MihomoSecret string
+	ListenAddr    string
+	TLSListenAddr string
+	TLSCert       string
+	TLSKey        string
+	StaticDir     string
+	DataDir       string
+	DockerSocket  string
+	MihomoURL     string
+	MihomoSecret  string
 }
 
 var (
@@ -80,12 +83,17 @@ func defaultInitAuthPath() string {
 	return "auth.json"
 }
 
-func shutdownAgent(srv *http.Server, agent *Agent) {
+func shutdownAgent(srv, tlsSrv *http.Server, agent *Agent) {
 	agent.life.cancel()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := srv.Shutdown(ctx); err != nil {
 		_ = srv.Close()
+	}
+	if tlsSrv != nil {
+		if err := tlsSrv.Shutdown(ctx); err != nil {
+			_ = tlsSrv.Close()
+		}
 	}
 
 	workersDone := make(chan struct{})
@@ -181,6 +189,9 @@ func main() {
 	dataDefault := defaultDataDir()
 	cfg := Config{}
 	flag.StringVar(&cfg.ListenAddr, "listen", "127.0.0.1:4180", "HTTP listen address")
+	flag.StringVar(&cfg.TLSListenAddr, "tls-listen", strings.TrimSpace(os.Getenv("HOMELAB_TLS_LISTEN")), "Optional HTTPS console listen address")
+	flag.StringVar(&cfg.TLSCert, "tls-cert", strings.TrimSpace(os.Getenv("HOMELAB_TLS_CERT")), "Optional TLS certificate PEM path")
+	flag.StringVar(&cfg.TLSKey, "tls-key", strings.TrimSpace(os.Getenv("HOMELAB_TLS_KEY")), "Optional TLS private key PEM path")
 	flag.StringVar(&cfg.StaticDir, "static", defaultStaticDir(dataDefault), "Static frontend dist directory")
 	flag.StringVar(&cfg.DataDir, "data", dataDefault, "Persistent data directory")
 	flag.StringVar(&cfg.DockerSocket, "docker-sock", "/var/run/docker.sock", "Docker unix socket path")
@@ -219,6 +230,7 @@ func main() {
 		// streams are long-lived; streaming handlers clear/manage deadlines via
 		// http.NewResponseController where needed.
 	}
+	tlsSrv := startConsoleTLSServer(cfg, agent)
 	sigCh := make(chan os.Signal, 2)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 	done := make(chan struct{})
@@ -227,7 +239,7 @@ func main() {
 		defer close(done)
 		sig := <-sigCh
 		log.Printf("received signal %v, flushing telemetry & shutting down...", sig)
-		shutdownAgent(srv, agent)
+		shutdownAgent(srv, tlsSrv, agent)
 	}()
 	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		log.Fatal(err)

@@ -148,10 +148,18 @@ func (h *observeHandler) registerGet(mux *http.ServeMux, path string, fn http.Ha
 }
 
 func (h *observeHandler) handleExposure(w http.ResponseWriter, r *http.Request) {
+	if h.agent.sub.ros != nil {
+		writeJSON(w, h.agent.sub.ros.CollectExposure(r.Context()))
+		return
+	}
 	writeJSON(w, (gatewayBridge{h.agent}).exposure(r.Context()))
 }
 
 func (h *observeHandler) handleDHCPLedger(w http.ResponseWriter, r *http.Request) {
+	if h.agent.sub.ros != nil {
+		writeJSON(w, h.agent.sub.ros.ReadDHCPLedger(r.Context()))
+		return
+	}
 	gb := gatewayBridge{h.agent}
 	secs, err := gb.inventoryUCI(r.Context(), "dhcp")
 	writeJSON(w, gb.readLedger(r.Context(), secs, err == nil, true))
@@ -378,6 +386,10 @@ func (h *observeHandler) handleDNSRewritesPost(w http.ResponseWriter, r *http.Re
 		writeAPIError(w, http.StatusBadRequest, httpx.CodeInvalidDomain, "域名无效")
 		return
 	}
+	if h.agent.sub.ros != nil {
+		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeUnavailable, "RouterOS 只读模式下不支持修改底层路由配置")
+		return
+	}
 	if !h.rewrites.writable {
 		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeRewritesClosed, "本地解析写入尚未开放")
 		return
@@ -420,6 +432,10 @@ func (h *observeHandler) handleNikkiDNSRewrites(w http.ResponseWriter, r *http.R
 	a := h.agent
 	if r.Method != http.MethodPost {
 		writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
+		return
+	}
+	if h.agent.sub.ros != nil {
+		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeUnavailable, "RouterOS 只读模式下不支持修改底层路由配置")
 		return
 	}
 	if !h.mihomoSync {

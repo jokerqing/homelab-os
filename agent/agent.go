@@ -16,7 +16,9 @@ import (
 	gw "homelab-agent/internal/gateway"
 	"homelab-agent/internal/guardian"
 	"homelab-agent/internal/registry"
+	"homelab-agent/internal/routeros"
 	"homelab-agent/internal/store"
+	"log"
 )
 
 var (
@@ -113,6 +115,7 @@ type agentSubsystems struct {
 	presence     haPresenceCache
 	auth         *AuthManager
 	services     *registry.Store
+	ros          *routeros.Service
 }
 
 // agentRateState holds CPU/RAPL/port/WAN rate samples and WAN probe health.
@@ -321,8 +324,17 @@ func (a *Agent) initRuntime(cfg Config) {
 	a.sub.health = NewHealthHistory(cfg.DataDir, cfg.DataDir == routerDataDir && installedRouter)
 	a.sub.notify = newNotifier(notifyPath(cfg.DataDir))
 	a.sub.bluetooth.aliasPath = dataFile(cfg.DataDir, "bluetooth-aliases.json")
-	if installedRouter && cfg.DataDir == routerDataDir {
-		a.sub.bluetooth.haDir = a.siteConfig().HAStorageDir()
+	if haDir := a.siteConfig().HAStorageDir(); haDir != "" {
+		a.sub.bluetooth.haDir = haDir
+	}
+	if a.siteConfig().RouterOS.Enabled {
+		rosSvc, err := routeros.NewService(a.siteConfig(), a.uiActive)
+		if err != nil {
+			log.Printf("routeros: disabled due to init error: %v", err)
+		} else {
+			a.sub.ros = rosSvc
+			log.Printf("routeros: read-only REST driver enabled (%s)", a.siteConfig().RouterOS.URL)
+		}
 	}
 	a.life.ctx, a.life.cancel = context.WithCancel(context.Background())
 	(opsBridge{a}).startAuditWorker()
@@ -340,9 +352,19 @@ func (a *Agent) initRuntime(cfg Config) {
 	(opsBridge{a}).recoverPendingNikkiRollback()
 	a.life.kernelVersion = readTrim("/proc/sys/kernel/osrelease")
 	a.life.osVersion = ""
-	for _, line := range strings.Split(readTrim("/etc/openwrt_release"), "\n") {
-		if desc, ok := strings.CutPrefix(line, "DISTRIB_DESCRIPTION="); ok {
-			a.life.osVersion = strings.Trim(desc, `"' `)
+	if a.sub.ros != nil {
+		sys, _, _ := a.sub.ros.SystemSnapshot(a.life.ctx)
+		if sys.OSVersion != "" {
+			a.life.osVersion = sys.OSVersion
+		}
+		if sys.KernelVersion != "" {
+			a.life.kernelVersion = sys.KernelVersion
+		}
+	} else {
+		for _, line := range strings.Split(readTrim("/etc/openwrt_release"), "\n") {
+			if desc, ok := strings.CutPrefix(line, "DISTRIB_DESCRIPTION="); ok {
+				a.life.osVersion = strings.Trim(desc, `"' `)
+			}
 		}
 	}
 	// Seed the IP maps before either collector starts. No shell commands are
@@ -372,7 +394,7 @@ func (a *Agent) startBackgroundWorkers() {
 	a.startWorker(a.wanProber)
 	a.startWorker(a.fanGuardWorker)
 	a.startWorker((gatewayBridge{a}).watchWANAddresses)
-	if a.life.cfg.DataDir == routerDataDir {
+	if a.life.cfg.DataDir != "" {
 		a.startWorker(func() { a.sub.traffic.watchCountryDB(a.life.ctx) })
 	}
 	a.startWorker(func() { a.sub.traffic.Run(a.life.ctx, a) })

@@ -172,6 +172,8 @@ export interface LiveTelemetryPayload {
   }>;
   system: {
     host: string;
+    model?: string;
+    cpuModel?: string;
     osVersion: string;
     kernelVersion?: string;
     cpuPct?: number;
@@ -197,6 +199,8 @@ export interface LiveTelemetryPayload {
   };
   ports: Array<{
     id: string;
+    role?: "WAN1" | "WAN2" | "LAN";
+    label?: string;
     status: "up-2.5g" | "up-1g" | "down";
     speedMbps: number;
     duplex: string;
@@ -377,12 +381,24 @@ export function inferGatewayIp(reported?: string, subnet?: string): string | und
 export function defaultPortMeta(
   id: string,
   peerName?: string,
-  wanOnline?: boolean
+  wanOnline?: boolean,
+  roleOverride?: "WAN1" | "WAN2" | "LAN",
+  labelOverride?: string
 ): Pick<EthernetPort, "role" | "label" | "connectedTo" | "zone" | "vlanLabel" | "cableNote"> {
-  if (id.toLowerCase() === "eth0") {
+  if (roleOverride === "WAN1" || roleOverride === "WAN2") {
+    return {
+      role: roleOverride,
+      label: labelOverride || `${id.toUpperCase()} / ${roleOverride}`,
+      connectedTo: wanOnline ? tr("上联 WAN (PPPoE)") : undefined,
+      zone: "external",
+      vlanLabel: roleOverride,
+      cableNote: undefined,
+    };
+  }
+  if (!roleOverride && id.toLowerCase() === "eth0") {
     return {
       role: "WAN1",
-      label: "ETH0 / WAN",
+      label: labelOverride || "ETH0 / WAN",
       connectedTo: wanOnline ? tr("上联 WAN (PPPoE)") : undefined,
       zone: "external",
       vlanLabel: "WAN",
@@ -391,7 +407,7 @@ export function defaultPortMeta(
   }
   return {
     role: "LAN",
-    label: `${id.toUpperCase()} / LAN`,
+    label: labelOverride || `${id.toUpperCase()} / LAN`,
     connectedTo: peerName,
     zone: "internal",
     vlanLabel: "br-lan",

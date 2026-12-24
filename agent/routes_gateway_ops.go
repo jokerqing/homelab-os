@@ -401,6 +401,10 @@ func portForwardConfirmTarget(req portForwardReq) string {
 }
 
 func (h gatewayOpsRoutes) handlePortForwardsPost(w http.ResponseWriter, r *http.Request) {
+	if !installedRouter && activeSite().RouterOS.Enabled {
+		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeUnavailable, "RouterOS 只读模式下不支持修改底层路由配置")
+		return
+	}
 	var req portForwardReq
 	if err := decodeJSONBody(w, r, &req, 8192); err != nil {
 		writeDecodeJSONError(w, err, "请求参数格式错误")

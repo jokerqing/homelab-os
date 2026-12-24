@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { EthernetPort, FanTelemetry, NetworkSnapshot } from "../../types/network";
 import { DeviceIcon } from "../../components/DeviceIcon";
 import { N150Chassis, type Perspective } from "../../components/N150Chassis";
+import { RB5009Chassis } from "../../components/RB5009Chassis";
 import { FrontInspector, FrontPorts } from "../../components/N150ChassisTwin";
 import {
   DualAreaChart,
@@ -68,12 +69,17 @@ export function HardwarePortsSection({
       ? activePortChart.labels
       : ["-12m", "-6m", tr("现在")];
 
+  const isRB5009 =
+    ports.length > 6 ||
+    snap.router.model.toLowerCase().includes("rb5009") ||
+    ports.some((p) => p.id.startsWith("ETHER") || p.id.startsWith("SFP"));
+
   return (
     <section className="u5-m-card flex flex-col gap-3.5 p-4 lg:!rounded-none lg:!border-0 lg:!bg-transparent lg:p-0 lg:!shadow-none">
       {!compact && (
         <div className="flex flex-col gap-0.5">
           <span className="whitespace-nowrap text-[length:var(--u5-fs-md)] font-semibold text-[var(--u5-ink)]">
-            BKHD H31XF-N150
+            {snap.router.model}
           </span>
           <div className="u5-mono truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
             {snap.router.cpuModel} / {snap.router.osVersion}
@@ -81,25 +87,41 @@ export function HardwarePortsSection({
         </div>
       )}
 
-      <div className="u5-n150-stage relative flex h-[210px] w-full items-center justify-center overflow-hidden sm:h-[250px] lg:h-[260px] [&_.bk-drawing]:!my-0 [&_.bk-drawing]:shrink-0">
-        <N150Chassis
-          view={chassisView}
-          manual={chassisManual}
-          artPrefix="hw-front"
-          onCamera={(v, m) => {
-            setChassisView(v);
-            setChassisManual(m);
-          }}
-          select={(id) => {
-            const hit = ports.find((p) => p.id.toLowerCase() === id.toLowerCase());
-            if (hit) onSelectPort(hit.id);
-            else setSelectedFrontPort(id);
-          }}
-          ports={ports}
-          io={snap.router.hardwareIo}
-          online={true}
-          rpm={fan?.rpm ?? snap.router.fanRpm}
-        />
+      <div
+        className={`u5-n150-stage relative flex w-full items-center justify-center [&_.bk-drawing]:!my-0 [&_.bk-drawing]:shrink-0 ${
+          isRB5009
+            ? "min-h-[210px] py-2 sm:min-h-[240px]"
+            : "h-[210px] overflow-hidden sm:h-[250px] lg:h-[260px]"
+        }`}
+      >
+        {isRB5009 ? (
+          <RB5009Chassis
+            ports={ports}
+            activeId={activePort?.id}
+            tempC={snap.router.tempC}
+            powerW={snap.router.cpuPowerW}
+            onSelect={onSelectPort}
+          />
+        ) : (
+          <N150Chassis
+            view={chassisView}
+            manual={chassisManual}
+            artPrefix="hw-front"
+            onCamera={(v, m) => {
+              setChassisView(v);
+              setChassisManual(m);
+            }}
+            select={(id) => {
+              const hit = ports.find((p) => p.id.toLowerCase() === id.toLowerCase());
+              if (hit) onSelectPort(hit.id);
+              else setSelectedFrontPort(id);
+            }}
+            ports={ports}
+            io={snap.router.hardwareIo}
+            online={true}
+            rpm={fan?.rpm ?? snap.router.fanRpm}
+          />
+        )}
       </div>
 
       <div className="flex flex-col gap-2">
@@ -113,7 +135,7 @@ export function HardwarePortsSection({
             />
           </div>
         ) : (
-          <div className="grid min-h-[84px] w-full grid-cols-6 items-center gap-1.5 lg:hidden" role="group" aria-label={tr("背面 6 口 2.5G 物理网口")}>
+          <div className={`grid min-h-[84px] w-full ${ports.length > 6 ? "grid-cols-5" : "grid-cols-6"} items-center gap-1.5 lg:hidden`} role="group" aria-label={isRB5009 ? tr("RB5009 物理网口") : tr("背面 6 口 2.5G 物理网口")}>
             {ports.map((p) => {
               const isSelected = activePort?.id === p.id;
               const up = p.status !== "down";

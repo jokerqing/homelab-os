@@ -11,6 +11,8 @@ import (
 
 type rawPortRead struct {
 	name     string
+	role     string
+	label    string
 	state    string
 	speed    int
 	speedOK  bool
@@ -65,6 +67,62 @@ func readSysfsPorts() ([]rawPortRead, map[string]bool) {
 }
 
 func (a *Agent) samplePortsNow() {
+	if a.sub.ros != nil {
+		snap, err := a.sub.ros.SamplePorts(a.agentBaseContext())
+		if err != nil {
+			return
+		}
+		reads := make([]rawPortRead, 0, len(snap.Ports))
+		present := make(map[string]bool, len(snap.Ports))
+		for _, p := range snap.Ports {
+			present[p.Name] = true
+			state := "down"
+			if p.LinkUp {
+				state = "up"
+			}
+			reads = append(reads, rawPortRead{
+				name:     p.Name,
+				role:     p.Role,
+				label:    p.Label,
+				state:    state,
+				speed:    p.Speed,
+				speedOK:  p.SpeedOK,
+				duplex:   p.Duplex,
+				rxB:      p.RxBytes,
+				rxOK:     p.RxOK,
+				txB:      p.TxBytes,
+				txOK:     p.TxOK,
+				crc:      p.CRC,
+				crcOK:    p.CRCOK,
+				sampleAt: p.SampleAt,
+			})
+		}
+		applyPortReads(a, reads, present, snap.SampleAt)
+		if snap.WANOK {
+			a.rates.mu.Lock()
+			if prev, ok := a.rates.prevPortSamples["__ros_wan__"]; ok {
+				dt := snap.SampleAt.Sub(prev.ts).Seconds()
+				if dt > 0.2 && prev.rxValid && prev.txValid {
+					nextRates := appendRate(a.rates.wanRates, snap.SampleAt, dt, snap.WANTxBytes, snap.WANRxBytes, prev.txB, prev.rxB)
+					a.rates.wanRates = nextRates
+					a.rates.wanRatePending = len(nextRates) == 0
+				} else {
+					a.rates.wanRatePending = true
+				}
+			} else {
+				a.rates.wanRatePending = true
+			}
+			a.rates.prevPortSamples["__ros_wan__"] = prevPortState{
+				ts:      snap.SampleAt,
+				rxB:     snap.WANRxBytes,
+				txB:     snap.WANTxBytes,
+				rxValid: true,
+				txValid: true,
+			}
+			a.rates.mu.Unlock()
+		}
+		return
+	}
 	// Read all /sys/class/net files completely OUTSIDE domain locks so slow NIC/sysfs calls never block telemetry.
 	reads, present := readSysfsPorts()
 	applyPortReads(a, reads, present, time.Now())
@@ -77,11 +135,14 @@ func applyPortReads(a *Agent, reads []rawPortRead, present map[string]bool, now 
 	a.rates.mu.Lock()
 	// Drop stale baselines for interfaces that temporarily vanished so reappearance re-baselines cleanly
 	for k := range a.rates.prevPortSamples {
+		if k == "__ros_wan__" {
+			continue
+		}
 		if !present[k] {
 			delete(a.rates.prevPortSamples, k)
 		}
 	}
-	if !present["eth0"] {
+	if a.sub.ros == nil && !present["eth0"] {
 		a.rates.wanRatePending = true
 	}
 	for _, rd := range reads {
@@ -162,6 +223,8 @@ func applyPortReads(a *Agent, reads []rawPortRead, present map[string]bool, now 
 		}
 		ports = append(ports, PortTelemetry{
 			ID:         rd.name,
+			Role:       rd.role,
+			Label:      rd.label,
 			Status:     status,
 			SpeedMbps:  speedPtr,
 			Duplex:     rd.duplex,

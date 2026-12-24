@@ -1,0 +1,32 @@
+# Off-box HomeLab OS control plane paired with a MikroTik RouterOS v7 gateway.
+# Copy .env.routeros.example to .env and create data/site.json before starting:
+#   docker compose -f deploy/docker-compose.routeros.yml up -d --build
+services:
+  homelab-os:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: homelab-os:routeros
+    container_name: homelab-os
+    restart: unless-stopped
+    network_mode: host
+    mem_limit: 512m
+    environment:
+      - TZ=Asia/Shanghai
+      - HOMELAB_DATA_DIR=/data
+      - HOMELAB_STATIC_DIR=/app/dist
+    command:
+      - "-listen"
+      - "127.0.0.1:4180"
+      - "-tls-listen"
+      - "${HL_TLS_LISTEN:-192.0.2.3:8443}"
+      - "-data"
+      - "/data"
+      - "-static"
+      - "/app/dist"
+    volumes:
+      - ./data:/data
+      - ./secrets:/secrets:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+      # Optional: mount Home Assistant config directory read-only for presence telemetry
+      # - /etc/ha:/ha-config:ro

@@ -443,3 +443,71 @@ test("Hardware views use reported measurements, including a stopped fan, and cle
   assert.match(storageInspector, /休眠中/);
   assert.doesNotMatch(storageInspector, /\u00b7/);
 });
+
+test("RB5009 9-port telemetry normalizes roles/speeds and renders RB5009Chassis", async (t) => {
+  const { createServer } = await import("vite");
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const vite = await createServer({
+    logLevel: "silent",
+    server: { middlewareMode: true, hmr: false, ws: false },
+    appType: "custom",
+  });
+  t.after(() => vite.close());
+
+  const { createLiveBaseSnapshot, mergeLiveTelemetry } = await vite.ssrLoadModule("/src/engine/telemetryNormalize.ts");
+  const { RB5009Chassis } = await vite.ssrLoadModule("/src/components/RB5009Chassis.tsx");
+
+  const snap = mergeLiveTelemetry(createLiveBaseSnapshot(), {
+    timestamp: 2000,
+    system: {
+      host: "MikroTik RB5009UPr+S+",
+      model: "MikroTik RB5009UPr+S+",
+      cpuModel: "ARM64 (4C)",
+      osVersion: "RouterOS 7.25.2",
+      kernelVersion: "arm64",
+      tempC: 44,
+      cpuPowerW: 15.4,
+      wanOnline: true,
+      wanIp: "198.51.100.7",
+    },
+    ports: [
+      { id: "ether1", role: "WAN1", label: "ETH1 / WAN1", status: "up-2.5g", speedMbps: 2500, duplex: "Full", rxMbps: 12.5, txMbps: 3.1, crcErrors: 0, ratesValid: true },
+      { id: "ether2", role: "WAN2", label: "ETH2 / WAN2", status: "up-1g", speedMbps: 1000, duplex: "Full", rxMbps: 2.0, txMbps: 0.9, crcErrors: 0, ratesValid: true },
+      { id: "ether3", role: "LAN", status: "up-1g", speedMbps: 1000, duplex: "Full", rxMbps: 0.5, txMbps: 0.5, crcErrors: 0, ratesValid: true },
+      { id: "ether4", role: "LAN", status: "down", speedMbps: 0, duplex: "--", rxMbps: 0, txMbps: 0, crcErrors: 0, ratesValid: false },
+      { id: "ether5", role: "LAN", status: "up-1g", speedMbps: 1000, duplex: "Full", rxMbps: 1.0, txMbps: 1.0, crcErrors: 0, ratesValid: true },
+      { id: "ether6", role: "LAN", status: "down", speedMbps: 0, duplex: "--", rxMbps: 0, txMbps: 0, crcErrors: 0, ratesValid: false },
+      { id: "ether7", role: "LAN", status: "up-1g", speedMbps: 1000, duplex: "Full", rxMbps: 0.2, txMbps: 0.2, crcErrors: 0, ratesValid: true },
+      { id: "ether8", role: "LAN", status: "down", speedMbps: 0, duplex: "--", rxMbps: 0, txMbps: 0, crcErrors: 0, ratesValid: false },
+      { id: "sfp-sfpplus1", role: "LAN", label: "SFP+ / Uplink", status: "up-2.5g", speedMbps: 2500, duplex: "Full", rxMbps: 15.0, txMbps: 4.0, crcErrors: 0, ratesValid: true },
+    ],
+    services: [{ id: "pppoe", name: "WAN PPPoE", running: true, enabled: true }],
+  });
+
+  assert.equal(snap.router.model, "MikroTik RB5009UPr+S+");
+  assert.equal(snap.router.osVersion, "RouterOS 7.25.2");
+  assert.equal(snap.router.kernelVersion, "arm64");
+  assert.equal(snap.router.wan1DownMbps, 14.5);
+  assert.equal(snap.router.wan1UpMbps, 4);
+  assert.equal(snap.ports.length, 9);
+  assert.equal(snap.ports[0].role, "WAN1");
+  assert.equal(snap.ports[1].role, "WAN2");
+  assert.equal(snap.plugins[0].version, "RouterOS");
+
+  const html = renderToStaticMarkup(
+    createElement(RB5009Chassis, {
+      ports: snap.ports,
+      activeId: "ETHER1",
+      tempC: 44,
+      powerW: 15.4,
+      onSelect: () => {},
+    }),
+  );
+  assert.match(html, /MIKROTIK RB5009UPr\+S\+/);
+  assert.match(html, /44°C/);
+  assert.match(html, /PoE 15\.4W/);
+  assert.match(html, /SFP\+/);
+  assert.match(html, /E1/);
+  assert.match(html, /E8/);
+});

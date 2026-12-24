@@ -82,7 +82,14 @@ func (tc *TrafficCollector) pollDeps(a *Agent) traffic.PollDeps {
 	if a != nil && a.sub.autopilot != nil {
 		d.ObservePassiveTraffic = a.sub.autopilot.ObservePassiveTraffic
 	}
-	if tc.direct != nil {
+	if a != nil && a.sub.ros != nil {
+		d.ObserveCollectionFailure = nil
+		d.PollDirectFlows = func(ipToMac map[string]string, _ map[traffic.DirectFlowKey]struct{}, now time.Time) []traffic.DirectFlowEntry {
+			return traffic.MapSlice(a.sub.ros.PollFlows(a.agentBaseContext(), ipToMac, now), func(f DirectFlowEntry) traffic.DirectFlowEntry {
+				return traffic.DirectFlowEntry{Key: f.Key, ClientMAC: f.ClientMAC, SourceIP: f.SourceIP, DestinationIP: f.DestinationIP, DestinationPort: f.DestinationPort, Host: f.Host, Network: f.Network, FirstSeen: f.FirstSeen, TotalDown: f.TotalDown, TotalUp: f.TotalUp, DeltaDown: f.DeltaDown, DeltaUp: f.DeltaUp, IsNew: f.IsNew, IsActive: f.IsActive}
+			})
+		}
+	} else if tc.direct != nil {
 		d.PollDirectFlows = func(ipToMac map[string]string, tuples map[traffic.DirectFlowKey]struct{}, now time.Time) []traffic.DirectFlowEntry {
 			kt := traffic.MapSet(tuples, func(k traffic.DirectFlowKey) directFlowKey {
 				return directFlowKey{Proto: k.Proto, Zone: k.Zone, Src: k.Src, Sport: k.Sport, Dst: k.Dst, Dport: k.Dport}

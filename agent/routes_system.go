@@ -42,6 +42,10 @@ func (h systemRoutes) handleServiceControl(w http.ResponseWriter, r *http.Reques
 		writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
 		return
 	}
+	if a.sub.ros != nil {
+		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeUnavailable, "RouterOS 只读模式下不支持修改底层路由配置")
+		return
+	}
 	var body struct {
 		Name   string `json:"name"`
 		Action string `json:"action"`
@@ -112,11 +116,20 @@ func (h systemRoutes) handleServiceControl(w http.ResponseWriter, r *http.Reques
 func (h systemRoutes) handleSystemSQM(w http.ResponseWriter, r *http.Request) {
 	a := h.a
 	if r.Method == http.MethodGet {
+		if a.sub.ros != nil {
+			_, sqm, _ := a.sub.ros.SystemSnapshot(r.Context())
+			writeJSON(w, sqm)
+			return
+		}
 		writeJSON(w, readSQMConfig())
 		return
 	}
 	if r.Method != http.MethodPost {
 		writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
+		return
+	}
+	if a.sub.ros != nil {
+		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeUnavailable, "RouterOS 只读模式下不支持修改底层路由配置")
 		return
 	}
 	var body struct {
@@ -181,6 +194,10 @@ func (h systemRoutes) handleWANReconnect(w http.ResponseWriter, r *http.Request)
 	a := h.a
 	if r.Method != http.MethodPost {
 		writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
+		return
+	}
+	if a.sub.ros != nil {
+		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeUnavailable, "RouterOS 只读模式下不支持修改底层路由配置")
 		return
 	}
 	if !a.confirmed(r, "wan-reconnect", "wan") {
@@ -259,6 +276,10 @@ func (h systemRoutes) handleSystemReboot(w http.ResponseWriter, r *http.Request)
 	a := h.a
 	if r.Method != http.MethodPost {
 		writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
+		return
+	}
+	if a.sub.ros != nil {
+		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeUnavailable, "RouterOS 只读模式下不支持修改底层路由配置")
 		return
 	}
 	if !a.confirmed(r, "reboot", "router") {

@@ -407,6 +407,10 @@ func (h policy6Routes) handlePolicyZones(w http.ResponseWriter, r *http.Request)
 			"iotCount": len(p6.collectIoTMACs()),
 		})
 	case http.MethodPost:
+		if p6.a != nil && p6.a.sub.ros != nil {
+			writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeUnavailable, "RouterOS 只读模式下不支持修改底层路由配置")
+			return
+		}
 		var req policyZoneMutation
 		if err := decodeJSONBody(w, r, &req, 8192); err != nil {
 			writeDecodeJSONError(w, err, "无效请求体")

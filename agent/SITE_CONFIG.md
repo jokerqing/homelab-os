@@ -179,3 +179,24 @@ To reset a lost password, run `--init-auth` again. It writes a new file: everybo
    cat /proc/$(pidof homelab-agent)/cgroup
    ```
 6. Ensure `site.json` is listed in `.gitignore` and never committed to git.
+
+---
+
+## MikroTik RouterOS Sidecar Configuration (`routeros`)
+
+When running HomeLab OS off-box against a RouterOS v7 gateway (see `site.routeros.example.json`), add the `routeros` object to `site.json`. In this mode all mutating router/firewall/reboot endpoints return `503 unavailable`.
+
+| Field | Required | Description |
+| --- | --- | --- |
+| `routeros.enabled` | Yes | Set to `true` to enable the read-only RouterOS v7 REST API collector. |
+| `routeros.url` | Yes | Base HTTPS URL of the RouterOS gateway (e.g. `https://192.168.1.1`). |
+| `routeros.username` | Yes | Read-only RouterOS username with `read,rest-api,api` policies only. |
+| `routeros.passwordFile` | Recommended | Path inside the container to a `0600` file containing the API password (preferred over env vars). |
+| `routeros.passwordEnv` | Optional | Environment variable name holding the API password if `passwordFile` is not set. |
+| `routeros.caFile` | Recommended | Path to the PEM CA certificate that signed RouterOS `www-ssl`. |
+| `routeros.insecureSkipVerify` | Optional | Skip TLS verification (only for temporary local debugging; default `false`). |
+| `routeros.cpuModel` | Optional | Display string for the gateway CPU model (e.g. `ARM64 (4C)`). |
+| `routeros.wanInterfaces` | Optional | L3 WAN interface names (e.g. `["pppoe-out1", "pppoe-out2"]`) whose counters are summed for WAN throughput. |
+| `routeros.lanInterfaces` | Optional | LAN/VLAN bridge interface names (e.g. `["bridge"]`) associated with local subnets. |
+| `routeros.clientSubnets` | Optional | Additional client IPv4 CIDRs (e.g. `["198.51.100.0/24"]` for an isolated IoT VLAN). Does not widen console access trust boundaries. |
+| `routeros.ports` | Optional | Ordered physical ports (`id`, `role`: `WAN1`/`WAN2`/`LAN`, optional `label`) displayed in the hardware chassis view. |

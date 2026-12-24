@@ -113,6 +113,8 @@ type TrafficTotals struct {
 
 type SystemTelemetry struct {
 	Host           string               `json:"host"`
+	Model          string               `json:"model,omitempty"`
+	CPUModel       string               `json:"cpuModel,omitempty"`
 	OSVersion      string               `json:"osVersion"`
 	KernelVersion  string               `json:"kernelVersion"`
 	CPUPct         *float64             `json:"cpuPct"`
@@ -140,6 +142,8 @@ type SystemTelemetry struct {
 
 type PortTelemetry struct {
 	ID         string   `json:"id"`
+	Role       string   `json:"role,omitempty"`
+	Label      string   `json:"label,omitempty"`
 	Status     string   `json:"status"`
 	SpeedMbps  *int     `json:"speedMbps"`
 	Duplex     string   `json:"duplex"`

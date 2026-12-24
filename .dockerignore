@@ -1,0 +1,8 @@
+node_modules
+dist
+dist-demo
+.git
+agent/homelab-agent
+coverage
+deploy/bin
+*.log

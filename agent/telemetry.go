@@ -5,6 +5,7 @@ import (
 	"homelab-agent/internal/config"
 	"homelab-agent/internal/guardian"
 	hw "homelab-agent/internal/hardware"
+	"homelab-agent/internal/model"
 	"net/http"
 	"sort"
 	"strconv"
@@ -64,6 +65,9 @@ func (a *Agent) publishTelemetryOnce() {
 }
 
 func (a *Agent) conntrack() *ConntrackSnapshot {
+	if a.sub.ros != nil {
+		return a.sub.ros.LatestConntrackSnapshot()
+	}
 	if a.sub.traffic != nil {
 		return a.sub.traffic.LatestConntrackSnapshot()
 	}
@@ -154,7 +158,11 @@ func (a *Agent) publishTelemetryLocked() {
 	a.rates.mu.Unlock()
 	// readSystem also runs during idle audits. Sample hardware only for an
 	// active UI, including the first cache miss after waking up.
-	if a.uiActive() {
+	if a.sub.ros != nil {
+		if lp := a.sub.ros.LANPorts(); len(lp) > 0 {
+			sys.HardwareIO = &model.HardwareIOTelemetry{LANPorts: lp}
+		}
+	} else if a.uiActive() {
 		sys.HardwareIO = a.sub.hardware.readHardwareIO(a.siteConfig())
 		if a.sub.fan != nil {
 			sys.Fan = a.sub.fan.Read()
@@ -425,8 +433,12 @@ func (a *Agent) refreshAsyncMetrics() {
 		defer recoverTask("async.host")
 		defer wg.Done()
 		ts = readTailscaleLive()
-		svcs = readHostServices()
-		sqm = readSQMConfig()
+		if a.sub.ros != nil {
+			_, sqm, svcs = a.sub.ros.SystemSnapshot(a.agentBaseContext())
+		} else {
+			svcs = readHostServices()
+			sqm = readSQMConfig()
+		}
 		if needSataCheck {
 			sataPower = readSataPowerState()
 		}
@@ -478,7 +490,14 @@ func (a *Agent) refreshAsyncMetrics() {
 		rprovs = (opsBridge{a}).fetchMihomoRuleProviders()
 		mihomoOK = true
 		(opsBridge{a}).refreshMihomoMeta(false)
-		if wanIP, wanOK := readWanIPv4(); wanOK && wanIP != "" {
+		var wanIP string
+		var wanOK bool
+		if a.sub.ros != nil {
+			wanIP, wanOK = a.sub.ros.WANStatus(a.agentBaseContext())
+		} else {
+			wanIP, wanOK = readWanIPv4()
+		}
+		if wanOK && wanIP != "" {
 			_, _, _ = a.resolveWanISP(wanIP)
 		}
 	}()

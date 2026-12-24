@@ -849,4 +849,5 @@ export const SERVER_EN: Record<string, string> = {
   "删除宿主机服务 {0} ({1}/{2})": "Deleted host service {0} ({1}/{2})",
   "请提供 mac、ip 或 gateway=true": "Provide mac, ip, or gateway=true",
   "未找到匹配设备": "Matching device not found",
+  "RouterOS 只读模式下不支持修改底层路由配置": "Modifying gateway configuration is disabled in RouterOS read-only mode",
 };

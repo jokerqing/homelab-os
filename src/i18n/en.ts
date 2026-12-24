@@ -1704,6 +1704,8 @@ export const EN: Record<string, string> = {
   "目录读取失败，已取消未提交操作": "Could not read folder. Pending actions canceled.",
   "当前目录已变为只读，已取消未提交操作": "This folder became read-only. Pending actions canceled.",
   // features/hardware/HardwarePortsSection.tsx
+  "RB5009 前面板网口": "RB5009 front panel ports",
+  "RB5009 物理网口": "RB5009 physical ports",
   "背面 6 口 2.5G 物理网口": "6 rear 2.5G ports",
   "端口流量趋势": "Port traffic trend",
   "峰值": "Peak",

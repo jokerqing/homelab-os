@@ -48,10 +48,18 @@ export function mergeLiveTelemetry(
   const sampledAt = finiteNum(live?.timestamp) ?? Date.now();
   const rawPorts = Array.isArray(live?.ports) ? live.ports : [];
   const wanPort = rawPorts.find(
-    (p) => p && typeof p === "object" && typeof p.id === "string" && p.id.toLowerCase() === "eth0"
+    (p) =>
+      p &&
+      typeof p === "object" &&
+      (p.role === "WAN1" || (typeof p.id === "string" && p.id.toLowerCase() === "eth0"))
   );
-  const downMbps = wanPort && wanPort.ratesValid !== false ? finiteNum(wanPort.rxMbps) : undefined;
-  const upMbps = wanPort && wanPort.ratesValid !== false ? finiteNum(wanPort.txMbps) : undefined;
+  const wan2Port = rawPorts.find((p) => p && typeof p === "object" && p.role === "WAN2");
+  const wan1Down = wanPort && wanPort.ratesValid !== false ? finiteNum(wanPort.rxMbps) : undefined;
+  const wan1Up = wanPort && wanPort.ratesValid !== false ? finiteNum(wanPort.txMbps) : undefined;
+  const wan2Down = wan2Port && wan2Port.ratesValid !== false ? finiteNum(wan2Port.rxMbps) : undefined;
+  const wan2Up = wan2Port && wan2Port.ratesValid !== false ? finiteNum(wan2Port.txMbps) : undefined;
+  const downMbps = wan1Down !== undefined || wan2Down !== undefined ? (wan1Down ?? 0) + (wan2Down ?? 0) : undefined;
+  const upMbps = wan1Up !== undefined || wan2Up !== undefined ? (wan1Up ?? 0) + (wan2Up ?? 0) : undefined;
   const latMs = finiteNum(sys.wanLatencyMs);
 
   const cpu = finiteNum(sys.cpuPct);
@@ -75,12 +83,18 @@ export function mergeLiveTelemetry(
       ? live.tailscale
       : undefined;
 
+  const osVersion = (typeof sys.osVersion === "string" && sys.osVersion) || base.router.osVersion;
+  const isRouterOS = osVersion.startsWith("RouterOS");
   const nextRouterRaw = {
     ...base.router,
-    osVersion: (typeof sys.osVersion === "string" && sys.osVersion) || base.router.osVersion,
+    model: (typeof sys.model === "string" && sys.model.trim()) || base.router.model,
+    cpuModel: (typeof sys.cpuModel === "string" && sys.cpuModel.trim()) || base.router.cpuModel,
+    osVersion,
     kernelVersion:
       typeof sys.kernelVersion === "string" && sys.kernelVersion
-        ? `Linux ${sys.kernelVersion}`
+        ? isRouterOS
+          ? sys.kernelVersion
+          : `Linux ${sys.kernelVersion}`
         : base.router.kernelVersion,
     gatewayIp:
       inferGatewayIp(
@@ -497,7 +511,7 @@ export function mergeLiveTelemetry(
       id: s.id,
       name: trServer(s.name),
       pkg: s.id,
-      version: "OpenWrt",
+      version: isRouterOS ? "RouterOS" : "OpenWrt",
       category: s.id === "nikki" ? "Proxy" : s.id === "tailscale" ? "VPN" : s.id === "dockerd" ? "Storage" : "Routing",
       summary: s.running ? tr("宿主机实时运行中") : s.enabled ? tr("已开机自启，当前停止") : tr("已关闭"),
       enabled: Boolean(s.enabled),

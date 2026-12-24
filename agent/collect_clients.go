@@ -45,6 +45,42 @@ func readStaticDHCPMACs() map[string]string {
 }
 
 func (a *Agent) readClients(connsByIP map[string]int) []ClientTelemetry {
+	if a.sub.ros != nil {
+		rawClients, _ := a.sub.ros.ClientsAndLANPorts(a.agentBaseContext(), connsByIP)
+		byMAC := make(map[string]*ClientTelemetry, len(rawClients))
+		bestByIP := make(map[string]string, len(rawClients))
+		neighReachable := make(map[string]bool, len(rawClients))
+		for i := range rawClients {
+			c := rawClients[i]
+			byMAC[c.MAC] = &c
+			if c.IP != "" {
+				bestByIP[c.IP] = c.MAC
+			}
+			if c.Online {
+				neighReachable[c.MAC] = true
+			}
+		}
+		list, nextIPToName, nextIPToMac, nextMacToIPv4 := buildClientsAndIPv4Maps(a, byMAC, bestByIP, map[string]apClientInfo{}, neighReachable)
+		populateRouterLocalIPs(nextIPToName, a.siteConfig().RouterDisplayName())
+		if gw := a.siteConfig().GatewayIP; gw != "" && nextIPToName[gw] == "" {
+			nextIPToName[gw] = a.siteConfig().RouterDisplayName()
+		}
+		a.clients.mu.Lock()
+		a.clients.ipToName = nextIPToName
+		a.clients.ipToMac = nextIPToMac
+		a.clients.macToIPv4 = nextMacToIPv4
+		a.clients.mu.Unlock()
+		sort.Slice(list, func(i, j int) bool {
+			if list[i].Online != list[j].Online {
+				return list[i].Online
+			}
+			if list[i].FixedIP != list[j].FixedIP {
+				return list[i].FixedIP
+			}
+			return ipToUint32(list[i].IP) < ipToUint32(list[j].IP)
+		})
+		return list
+	}
 	staticMACs := readStaticDHCPMACs()
 	apSnapshot := snapshotAPClients(a)
 

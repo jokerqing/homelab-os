@@ -361,7 +361,8 @@ export function normalizePorts(
     if (!idTrim) continue;
     const status = lp.status === "up-2.5g" || lp.status === "up-1g" || lp.status === "down" ? lp.status : "down";
     const peerName = status !== "down" ? inferPortPeer(idTrim) : undefined;
-    const meta = defaultPortMeta(idTrim, peerName, wanOnline);
+    const roleOverride = lp.role === "WAN1" || lp.role === "WAN2" || lp.role === "LAN" ? lp.role : undefined;
+    const meta = defaultPortMeta(idTrim, peerName, wanOnline, roleOverride, cleanStr(lp.label) || undefined);
     const duplex = lp.duplex === "Full" || lp.duplex === "Half" ? lp.duplex : "--";
     const speedNum = finiteNum(lp.speedMbps);
     const crcNum = finiteNum(lp.crcErrors);

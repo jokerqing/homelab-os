@@ -87,6 +87,24 @@ func readWanIPv4() (string, bool) {
 }
 
 func (a *Agent) readSystem(conntrackTotal int) SystemTelemetry {
+	if a.sub.ros != nil {
+		sys, _, _ := a.sub.ros.SystemSnapshot(a.agentBaseContext())
+		if conntrackTotal >= 0 {
+			v := conntrackTotal
+			sys.ConntrackCount = &v
+		}
+		sys.WanAddress = a.rates.wanAddress.Load().Current(sys.WanIP, time.Now())
+		a.rates.mu.Lock()
+		sys.WanLatencyMs, sys.WanHopMs = a.rates.wanLatencies(time.Now())
+		sys.WanOnline = sys.WanOnline && !a.rates.lineDown(time.Now())
+		if sys.WanIP != "" && a.rates.wanISPCache.IP == sys.WanIP && time.Since(time.Unix(a.rates.wanISPCache.UpdatedAt, 0)) < wanISPCacheTTL {
+			sys.WanISP = a.rates.wanISPCache.ISP
+			sys.WanASN = a.rates.wanISPCache.ASN
+			sys.WanCarrierID = a.rates.wanISPCache.CarrierID
+		}
+		a.rates.mu.Unlock()
+		return sys
+	}
 	out := SystemTelemetry{
 		Host:          a.siteConfig().HostDisplayName(),
 		OSVersion:     a.life.osVersion,
