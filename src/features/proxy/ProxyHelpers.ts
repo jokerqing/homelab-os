@@ -204,21 +204,21 @@ export function coreNodesForOverview(nodes: NetworkSnapshot["usNodes"]) {
     .slice(0, hasExplicitSelf ? 12 : 6);
 }
 
-export function sortPolicyGroupsByLatencyDesc(
+export function sortPolicyGroupsByLatencyAsc(
   groups: ProxyGroup[],
   selectionMap: Map<string, string>,
   nodeMap: Map<string, NetworkSnapshot["usNodes"][number]>,
 ): ProxyGroup[] {
-  const score = (g: ProxyGroup): number => {
+  const key = (g: ProxyGroup): { rank: number; lat: number } => {
     const leaf = selectionPath(g.selected, selectionMap).at(-1) ?? g.selected;
     const node = nodeMap.get(leaf);
-    if (node?.status === "tripped") return Number.POSITIVE_INFINITY;
-    if (typeof node?.latencyMs === "number" && node.latencyMs > 0) return node.latencyMs;
-    if (isDirectTarget(leaf)) return -2;
-    return -1;
+    if (node?.status === "tripped") return { rank: 1, lat: 0 };
+    if (typeof node?.latencyMs === "number" && node.latencyMs > 0) return { rank: 0, lat: node.latencyMs };
+    if (isDirectTarget(leaf)) return { rank: 3, lat: 0 };
+    return { rank: 2, lat: 0 };
   };
   return groups
-    .map((group, index) => ({ group, index, score: score(group) }))
-    .sort((a, b) => (b.score !== a.score ? b.score - a.score : a.index - b.index))
+    .map((group, index) => ({ group, index, ...key(group) }))
+    .sort((a, b) => (a.rank !== b.rank ? a.rank - b.rank : a.lat !== b.lat ? a.lat - b.lat : a.index - b.index))
     .map((item) => item.group);
 }

@@ -39,7 +39,7 @@ import {
   formatPeakMbpsLabel,
   isDirectTarget,
   requestPolicyGroupFocus,
-  sortPolicyGroupsByLatencyDesc,
+  sortPolicyGroupsByLatencyAsc,
   windowTotals,
   type ProxySubTab,
 } from "./ProxyHelpers";
@@ -771,7 +771,7 @@ export function ProxyOverviewTab({
   const nodeMap = useMemo(() => new Map(snap.usNodes.map((n) => [n.name, n])), [snap.usNodes]);
   const overviewGroups = useMemo(() => {
     const primary = snap.proxyGroups.filter((g) => !isInternalOrAutoGroup(g));
-    return sortPolicyGroupsByLatencyDesc(primary.length > 0 ? primary : snap.proxyGroups, selectionMap, nodeMap);
+    return sortPolicyGroupsByLatencyAsc(primary.length > 0 ? primary : snap.proxyGroups, selectionMap, nodeMap);
   }, [snap.proxyGroups, selectionMap, nodeMap]);
   const liveSpanLabel = rateSpanLabel(snap.mihomo.proxyRates) || tr("近 40 分钟");
   const chartStartClock = useMemo(

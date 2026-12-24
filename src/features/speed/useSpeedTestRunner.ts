@@ -14,6 +14,65 @@ import { rollingAverageMbps } from "./speedCurve";
 export type SpeedMode = "wan" | "lan" | "proxy";
 export type TestStage = "idle" | "ping" | "down" | "up" | "done";
 
+const WAN_CARRIER_PATTERNS: Array<[string, RegExp]> = [
+  ["telecom", /china\s*telecom|chinanet|ctcc|电信/i],
+  ["mobile", /china\s*mobile|cmcc|cmhk|移动/i],
+  ["unicom", /china\s*unicom|cncgroup|联通/i],
+];
+
+function detectWanCarrierFamily(text?: string | null): string | null {
+  const s = (text ?? "").trim();
+  if (!s) return null;
+  for (const [family, re] of WAN_CARRIER_PATTERNS) {
+    if (re.test(s)) return family;
+  }
+  return null;
+}
+
+export function stripWanTargetPrefix(target?: string | null): string {
+  return (target ?? "")
+    .replace(/^\[[^\]]+\]\s*/, "")
+    .replace(/\s*\u00b7\s*/g, " / ")
+    .trim();
+}
+
+export function matchesWanHistoryTarget(
+  target: string | null | undefined,
+  activeWan: WanLinkInfo | undefined,
+  wanLinks?: WanLinkInfo[],
+): boolean {
+  const trimmed = (target ?? "").trim();
+  if (!trimmed) return false;
+  if (!activeWan || !wanLinks || wanLinks.length < 2) return true;
+  const bracket = trimmed.match(/^\[([^\]]+)\]/);
+  if (bracket) {
+    const tag = bracket[1].trim().toLowerCase();
+    const id = activeWan.id.trim().toLowerCase();
+    const label = activeWan.label.trim().toLowerCase();
+    return tag === id || (label !== "" && tag === label) || tag.startsWith(`${id} `);
+  }
+  const activeCarrier = detectWanCarrierFamily(activeWan.label);
+  if (!activeCarrier) return true;
+  return detectWanCarrierFamily(trimmed) === activeCarrier;
+}
+
+export function resolveWanTargetTitle(opts: {
+  activeWan?: WanLinkInfo;
+  wanLinks?: WanLinkInfo[];
+  running: boolean;
+  liveTarget?: string;
+  latestWanTarget?: string | null;
+}): string {
+  const autoLabel =
+    opts.activeWan?.label && opts.wanLinks && opts.wanLinks.length >= 2
+      ? tr("{0} 自动优选节点", opts.activeWan.label)
+      : tr("自动优选节点");
+  if (opts.liveTarget) return stripWanTargetPrefix(opts.liveTarget) || autoLabel;
+  if (opts.running) return autoLabel;
+  if (opts.latestWanTarget) return stripWanTargetPrefix(opts.latestWanTarget) || autoLabel;
+  return autoLabel;
+}
+
 export function appendLiveSpeedSample(
   prev: SpeedSample[],
   rawMs: number | undefined,
@@ -64,6 +123,7 @@ interface RunState {
   stage: TestStage;
   running: boolean;
   phaseText: string;
+  liveTarget: string;
   errorMsg: string | null;
 }
 
@@ -90,6 +150,7 @@ function openWanSpeedStream(cb: StreamCallbacks, wanId = "") {
     phase: string;
     mbps?: number;
     ms?: number;
+    server?: string;
     message?: string;
     error?: string;
     result?: { downMbps: number; upMbps: number; latencyMs: number; jitterMs: number; server?: string };
@@ -100,10 +161,10 @@ function openWanSpeedStream(cb: StreamCallbacks, wanId = "") {
       if (msg.phase === "keepalive") return;
       if (msg.phase === "retry") {
         cb.setLive((prev) => ({ ...prev, down: null, up: null, downSamples: [], upSamples: [] }));
-        cb.setRunState((prev) => ({ ...prev, stage: "ping", phaseText: msg.message || tr("主节点超时，正在切换备选高速节点…") }));
+        cb.setRunState((prev) => ({ ...prev, stage: "ping", liveTarget: "", phaseText: msg.message || tr("主节点超时，正在切换备选高速节点…") }));
       } else if (msg.phase === "ping") {
         if (typeof msg.ms === "number" && msg.ms > 0) cb.setLive((prev) => ({ ...prev, ping: msg.ms! }));
-        cb.setRunState((prev) => ({ ...prev, stage: "ping", phaseText: msg.message || tr("探测延迟…") }));
+        cb.setRunState((prev) => ({ ...prev, stage: "ping", liveTarget: msg.server || prev.liveTarget, phaseText: msg.message || tr("探测延迟…") }));
       } else if (msg.phase === "down" && typeof msg.mbps === "number") {
         cb.setRunState((prev) => ({ ...prev, stage: "down", phaseText: tr("下载测速中…") }));
         cb.setLive((prev) => {
@@ -125,15 +186,16 @@ function openWanSpeedStream(cb: StreamCallbacks, wanId = "") {
             stage: "idle",
             running: false,
             phaseText: "",
+            liveTarget: "",
             errorMsg: tr("外网吞吐测速失败，未获取到有效速率"),
           });
           return;
         }
         cb.setLive((prev) => ({ ...prev, down: msg.result!.downMbps, up: msg.result!.upMbps, ping: msg.result!.latencyMs, jitter: msg.result!.jitterMs }));
-        cb.setRunState({ stage: "done", running: false, errorMsg: null, phaseText: msg.result.server ? tr("已完成 ({0})", msg.result.server) : tr("已完成") });
+        cb.setRunState({ stage: "done", running: false, errorMsg: null, liveTarget: msg.result.server || "", phaseText: msg.result.server ? tr("已完成 ({0})", msg.result.server) : tr("已完成") });
         void cb.reloadHistory();
       } else if (msg.phase === "error") {
-        cb.setRunState((prev) => ({ ...prev, stage: "idle", running: false, errorMsg: msg.error || tr("外网测速失败") }));
+        cb.setRunState((prev) => ({ ...prev, stage: "idle", running: false, liveTarget: "", errorMsg: msg.error || tr("外网测速失败") }));
         handle?.close();
         cb.streamRef.current = null;
       }
@@ -208,13 +270,14 @@ function openProxySpeedStream(target: string, cb: StreamCallbacks) {
             running: false,
             stage: "idle",
             phaseText: "",
+            liveTarget: "",
             errorMsg: msg.routed === false ? tr("节点 {0} 未加入 Speedtest 分组，无法路由测速", target) : tr("代理吞吐测速失败，请切换节点重试"),
           });
           return;
         }
         cb.setLive((prev) => ({ ...prev, down: downVal, up: upVal, ping: latVal, jitter: jitVal }));
         const label = msg.resolvedNode && msg.resolvedNode !== target ? `${target} → ${msg.resolvedNode}` : target;
-        cb.setRunState({ stage: "done", running: false, errorMsg: null, phaseText: tr("已完成 ({0})", label) });
+        cb.setRunState({ stage: "done", running: false, liveTarget: "", errorMsg: null, phaseText: tr("已完成 ({0})", label) });
         void cb.reloadHistory();
       } else if (msg.phase === "error") {
         handle?.close();
@@ -366,7 +429,7 @@ async function executeLanSpeedTest(
     if (!dlSucceeded && !ulSucceeded) {
       const reason = dlLastError || ulLastError || tr("内网吞吐测速失败，未获取到有效样本");
       setLive(EMPTY_LIVE);
-      setRunState({ stage: "idle", running: false, phaseText: "", errorMsg: reason });
+      setRunState({ stage: "idle", running: false, phaseText: "", liveTarget: "", errorMsg: reason });
       return;
     }
 
@@ -382,13 +445,14 @@ async function executeLanSpeedTest(
         stage: "done",
         running: false,
         phaseText: !dlSucceeded ? tr("仅上传完成") : tr("仅下载完成"),
+        liveTarget: "",
         errorMsg: tr("{0}（未写入测速历史）", partialReason),
       });
       return;
     }
 
     setLive((prev) => ({ ...prev, down: finalDown, up: finalUp }));
-    setRunState((prev) => ({ ...prev, stage: "done", phaseText: tr("已完成"), errorMsg: null }));
+    setRunState((prev) => ({ ...prev, stage: "done", liveTarget: "", phaseText: tr("已完成"), errorMsg: null }));
     await addSpeedHistory({
       type: "lan",
       downMbps: finalDown,
@@ -410,6 +474,7 @@ async function executeLanSpeedTest(
         stage: "idle",
         running: false,
         phaseText: "",
+        liveTarget: "",
         errorMsg: e instanceof Error ? e.message : tr("内网测速失败"),
       });
     }
@@ -432,7 +497,7 @@ export function useSpeedTestRunner({
   wanLinks?: WanLinkInfo[];
   onRunningChange?: (running: boolean) => void;
 }) {
-  const [runState, setRunState] = useState<RunState>({ stage: "idle", running: false, phaseText: "", errorMsg: null });
+  const [runState, setRunState] = useState<RunState>({ stage: "idle", running: false, phaseText: "", liveTarget: "", errorMsg: null });
   const [live, setLive] = useState<LiveMeasurements>(EMPTY_LIVE);
   const [historyState, setHistoryState] = useState<{ items: LiveSpeedHistoryItem[]; loading: boolean; error: boolean }>({
     items: [],
@@ -483,7 +548,7 @@ export function useSpeedTestRunner({
 
   const resetMeasurements = useCallback(() => {
     setLive(EMPTY_LIVE);
-    setRunState({ stage: "idle", running: false, phaseText: "", errorMsg: null });
+    setRunState({ stage: "idle", running: false, phaseText: "", liveTarget: "", errorMsg: null });
   }, []);
 
   const stopTest = useCallback((silent = false) => {
@@ -492,7 +557,17 @@ export function useSpeedTestRunner({
     streamRef.current?.close();
     streamRef.current = null;
     setLive(EMPTY_LIVE);
-    setRunState((prev) => ({ ...prev, running: false, stage: "idle", phaseText: silent ? "" : tr("已停止测速") }));
+    setRunState((prev) => ({ ...prev, running: false, stage: "idle", liveTarget: "", phaseText: silent ? "" : tr("已停止测速") }));
+  }, []);
+
+  const selectWanId = useCallback((nextWanId: string) => {
+    setSelectedWanId((prev) => {
+      if (prev && prev !== nextWanId && !streamRef.current && !abortRef.current) {
+        setLive(EMPTY_LIVE);
+        setRunState({ stage: "idle", running: false, phaseText: "", liveTarget: "", errorMsg: null });
+      }
+      return nextWanId;
+    });
   }, []);
 
   useEffect(() => () => { abortRef.current?.abort(); streamRef.current?.close(); }, []);
@@ -510,7 +585,7 @@ export function useSpeedTestRunner({
     if (mode === "wan") {
       stopTest(true);
       setLive(EMPTY_LIVE);
-      setRunState({ running: true, stage: "ping", errorMsg: null, phaseText: tr("连接公网测速节点…") });
+      setRunState({ running: true, stage: "ping", errorMsg: null, liveTarget: "", phaseText: tr("连接公网测速节点…") });
       openWanSpeedStream(cb, selectedWanId);
     } else if (mode === "proxy") {
       const target = selectedProxyNode || proxyNodes[0];
@@ -520,14 +595,14 @@ export function useSpeedTestRunner({
       }
       stopTest(true);
       setLive(EMPTY_LIVE);
-      setRunState({ running: true, stage: "ping", errorMsg: null, phaseText: tr("探测 {0} 延迟…", target) });
+      setRunState({ running: true, stage: "ping", errorMsg: null, liveTarget: "", phaseText: tr("探测 {0} 延迟…", target) });
       openProxySpeedStream(target, cb);
     } else {
       stopTest(true);
       const ctrl = new AbortController();
       abortRef.current = ctrl;
       setLive(EMPTY_LIVE);
-      setRunState({ running: true, stage: "ping", errorMsg: null, phaseText: tr("探测内网延迟…") });
+      setRunState({ running: true, stage: "ping", errorMsg: null, liveTarget: "", phaseText: tr("探测内网延迟…") });
       void executeLanSpeedTest(ctrl, abortRef, setLive, setRunState, reloadHistory);
     }
   }, [mode, selectedProxyNode, selectedWanId, proxyNodes, stopTest, reloadHistory]);
@@ -536,6 +611,7 @@ export function useSpeedTestRunner({
     stage: runState.stage,
     running: runState.running,
     phaseText: runState.phaseText,
+    liveTarget: runState.liveTarget,
     errorMsg: runState.errorMsg,
     liveDown: live.down,
     liveUp: live.up,
@@ -552,7 +628,7 @@ export function useSpeedTestRunner({
     selectedProxyNode,
     setSelectedProxyNode,
     selectedWanId,
-    setSelectedWanId,
+    setSelectedWanId: selectWanId,
     startTest,
     stopTest,
     resetMeasurements,

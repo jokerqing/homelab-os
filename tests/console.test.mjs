@@ -115,7 +115,7 @@ test("coreNodesForOverview excludes subscription nodes and prioritizes self-host
   assert.equal(isSelfHostedNode(nodes[1]), true);
   assert.equal(proxyOptionPriority(nodes[0].name, nodes[0]), 3);
   assert.equal(proxyOptionPriority(nodes[1].name, nodes[1]), 0);
-  const { requestPolicyGroupFocus, consumePolicyGroupFocus, sortPolicyGroupsByLatencyDesc } = await vite.ssrLoadModule("/src/features/proxy/ProxyHelpers.ts");
+  const { requestPolicyGroupFocus, consumePolicyGroupFocus, sortPolicyGroupsByLatencyAsc } = await vite.ssrLoadModule("/src/features/proxy/ProxyHelpers.ts");
   requestPolicyGroupFocus("us-o");
   assert.equal(consumePolicyGroupFocus(), "us-o");
   assert.equal(consumePolicyGroupFocus(), "");
@@ -136,7 +136,44 @@ test("coreNodesForOverview excludes subscription nodes and prioritizes self-host
     ["dead_node", { latencyMs: undefined, status: "tripped" }],
   ]);
   assert.deepEqual(
-    sortPolicyGroupsByLatencyDesc(grpList, selMap, nMap).map((g) => g.id),
-    ["dead", "jp", "cf", "tw", "hk-o", "direct"],
+    sortPolicyGroupsByLatencyAsc(grpList, selMap, nMap).map((g) => g.id),
+    ["hk-o", "tw", "cf", "jp", "dead", "direct"],
+  );
+});
+
+test("dual-WAN speedtest target matching and live title follow the selected WAN egress", async (t) => {
+  const vite = await createServer({
+    configFile: false, appType: "custom", optimizeDeps: { noDiscovery: true }, esbuild: { jsx: "automatic" },
+    server: { middlewareMode: true, watch: null, hmr: false, ws: false },
+  });
+  t.after(() => vite.close());
+  const { matchesWanHistoryTarget, stripWanTargetPrefix, resolveWanTargetTitle } = await vite.ssrLoadModule("/src/features/speed/useSpeedTestRunner.ts");
+  const wanLinks = [
+    { id: "WAN1", iface: "pppoe-out1", label: "中国电信", online: true },
+    { id: "WAN2", iface: "pppoe-out2-cmcc", label: "中国移动", online: true },
+  ];
+  const ctHist = "[WAN1 中国电信] Shanghai / China Telecom";
+  const cmccHist = "[WAN2 中国移动] Hong Kong / CMHK Mobile Service";
+  assert.equal(stripWanTargetPrefix(ctHist), "Shanghai / China Telecom");
+  assert.equal(matchesWanHistoryTarget(ctHist, wanLinks[0], wanLinks), true);
+  assert.equal(matchesWanHistoryTarget(ctHist, wanLinks[1], wanLinks), false);
+  assert.equal(matchesWanHistoryTarget(cmccHist, wanLinks[1], wanLinks), true);
+  assert.equal(matchesWanHistoryTarget("Shanghai / China Telecom", wanLinks[1], wanLinks), false);
+  assert.equal(matchesWanHistoryTarget("Hong Kong / CMHK Mobile Service", wanLinks[1], wanLinks), true);
+  assert.equal(
+    resolveWanTargetTitle({ activeWan: wanLinks[1], wanLinks, running: false, latestWanTarget: null }),
+    "中国移动 自动优选节点",
+  );
+  assert.equal(
+    resolveWanTargetTitle({ activeWan: wanLinks[1], wanLinks, running: false, latestWanTarget: cmccHist }),
+    "Hong Kong / CMHK Mobile Service",
+  );
+  assert.equal(
+    resolveWanTargetTitle({ activeWan: wanLinks[1], wanLinks, running: true, liveTarget: "Hong Kong / CSL", latestWanTarget: cmccHist }),
+    "Hong Kong / CSL",
+  );
+  assert.equal(
+    resolveWanTargetTitle({ activeWan: wanLinks[0], wanLinks: [wanLinks[0]], running: false, latestWanTarget: null }),
+    "自动优选节点",
   );
 });

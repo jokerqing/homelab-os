@@ -162,11 +162,15 @@ export function buildSpeedShareMeta(
   item: LiveSpeedHistoryItem,
   ctx?: { ispName?: string | null; has25g?: boolean },
 ): SpeedShareMeta {
-  const ispCn = localizeIspName(ctx?.ispName);
+  const wanPrefixMatch =
+    item.type === "wan" ? (item.target ?? "").match(/^\[(?:WAN\d+\s+)?([^\]]+)\]\s*(.*)$/i) : null;
+  const effectiveIsp = wanPrefixMatch?.[1]?.trim() || ctx?.ispName;
+  const cleanWanTarget = wanPrefixMatch ? wanPrefixMatch[2] : (item.target || "");
+  const ispCn = localizeIspName(effectiveIsp);
   // The proxy runner stores 0 when jitter was not measured.
   const hasJitter = isValidNum(item.jitterMs) && (item.type === "proxy" ? item.jitterMs > 0 : item.jitterMs >= 0);
   const base = {
-    carrierId: detectCarrierId(ctx?.ispName || item.target),
+    carrierId: detectCarrierId(effectiveIsp || item.target),
     providerName: null,
     regionCode: null,
     title: "HomeLab",
@@ -222,7 +226,7 @@ export function buildSpeedShareMeta(
       { label: tr("测速模式"), value: tr("外网测速") },
       ...measuredRows(item),
       { label: tr("运营商"), value: ispCn },
-      { label: tr("测速节点"), value: localizeWanTarget(item.target || ""), tone: "link" },
+      { label: tr("测速节点"), value: localizeWanTarget(cleanWanTarget), tone: "link" },
     ],
   };
 }

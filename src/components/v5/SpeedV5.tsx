@@ -18,6 +18,8 @@ import {
   type ProxyNodeTreeLeaf,
 } from "../../features/speed/SpeedNodeSelector";
 import {
+  matchesWanHistoryTarget,
+  resolveWanTargetTitle,
   speedReadout,
   useSpeedTestRunner,
   type SpeedMode,
@@ -116,6 +118,13 @@ export function SpeedV5({ snap, mode, modePicker, onRunningChange }: SpeedV5Prop
     [runner.history, mode],
   );
   const latestRun = modeHistory[0] ?? null;
+  const wanMatchedRun = useMemo(
+    () =>
+      mode === "wan"
+        ? (modeHistory.find((h) => matchesWanHistoryTarget(h.target, activeWan, wanLinks)) ?? null)
+        : latestRun,
+    [mode, modeHistory, activeWan, wanLinks, latestRun],
+  );
   const latestValidRun = useMemo(
     () =>
       modeHistory.find(
@@ -149,8 +158,17 @@ export function SpeedV5({ snap, mode, modePicker, onRunningChange }: SpeedV5Prop
   const targetMeta =
     mode === "wan"
       ? {
-          title: latestRun?.target ? latestRun.target.replace(/\s*\u00b7\s*/g, " / ") : tr("自动优选节点"),
-          subtitle: tr("公网多流测速"),
+          title: resolveWanTargetTitle({
+            activeWan,
+            wanLinks,
+            running,
+            liveTarget: runner.liveTarget,
+            latestWanTarget: wanMatchedRun?.target,
+          }),
+          subtitle:
+            activeWan?.label && wanLinks && wanLinks.length >= 2
+              ? tr("{0} / 公网多流测速", activeWan.label)
+              : tr("公网多流测速"),
         }
       : mode === "lan"
         ? {

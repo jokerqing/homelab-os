@@ -534,7 +534,8 @@ export function SpeedHeroSection({
   const gaugeStatusText =
     stage === "down" ? tr("下载测速中…") : stage === "up" ? tr("上传测速中…") : stage === "ping" ? tr("探测延迟中…") : tr("准备中…");
   const resolvedMatch = phaseText.startsWith(tr("已完成")) ? phaseText.match(/\((.+)\)\s*$/) : null;
-  const resolvedTargetLabel = resolvedMatch ? resolvedMatch[1].trim() : "";
+  const rawResolvedLabel = resolvedMatch ? resolvedMatch[1].trim() : "";
+  const resolvedTargetLabel = mode === "wan" ? rawResolvedLabel.replace(/^\[[^\]]+\]\s*/, "") : rawResolvedLabel;
   const resolvedLeafLabel = resolvedTargetLabel.includes("→")
     ? (resolvedTargetLabel.split("→").pop()?.trim() || resolvedTargetLabel)
     : resolvedTargetLabel;

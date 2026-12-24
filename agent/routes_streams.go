@@ -109,6 +109,9 @@ func (h streamsRoutes) handleSpeedtestStream(w http.ResponseWriter, r *http.Requ
 		if event.Message != "" {
 			payload["message"] = event.Message
 		}
+		if event.Server != "" {
+			payload["server"] = event.Server
+		}
 		sendSSE(payload)
 	})
 	close(stopHB)

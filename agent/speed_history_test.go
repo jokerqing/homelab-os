@@ -237,4 +237,15 @@ func TestSelectFallbackWANServersPrefersOwnCarrierAndRegion(t *testing.T) {
 	if len(picked5) != 2 {
 		t.Fatalf("expected both servers, got %+v", picked5)
 	}
+	// Explicit ActiveWANLabel overrides empty or mismatched ISP and recognizes CMHK for China Mobile.
+	cmhkServers := speedtest.Servers{
+		{ID: "3633", Name: "Shanghai", Sponsor: "China Telecom"},
+		{ID: "32155", Name: "Hong Kong", Sponsor: "CMHK Mobile Service"},
+	}
+	for _, detectedISP := range []string{"", "China Telecom"} {
+		pickedMobile := selectFallbackWANServers(cmhkServers, config.SpeedTestConfig{ActiveWANLabel: "中国移动"}, detectedISP)
+		if len(pickedMobile) != 1 || pickedMobile[0].ID != "32155" {
+			t.Fatalf("expected CMHK server (32155) for active China Mobile label with isp=%q, got %+v", detectedISP, pickedMobile)
+		}
+	}
 }

@@ -30,6 +30,7 @@ func init() {
 type WANEvent struct {
 	Phase   string `json:"phase"`
 	Message string `json:"message,omitempty"`
+	Server  string `json:"server,omitempty"`
 	model.SpeedSample
 	Result *model.SpeedTestResult `json:"result,omitempty"`
 }
@@ -136,7 +137,7 @@ func isCampusSpeedServer(s *speedtest.Server) bool {
 var cnCarriers = [][]string{
 	{"china telecom", "chinanet", "ctcc", "电信"},
 	{"china unicom", "cncgroup", "联通"},
-	{"china mobile", "cmcc", "移动"},
+	{"china mobile", "cmcc", "cmhk", "移动"},
 }
 
 func containsAny(text string, words []string) bool {
@@ -151,9 +152,15 @@ func containsAny(text string, words []string) bool {
 // usable: own carrier in a preferred region, own carrier, any major carrier for a
 // Chinese line, then everything except rate-limited campus servers.
 func SelectFallbackWANServers(servers speedtest.Servers, site config.SpeedTestConfig, isp string) speedtest.Servers {
+	carrierSource := isp
+	if strings.TrimSpace(site.ActiveWANLabel) != "" && slices.ContainsFunc(cnCarriers, func(words []string) bool {
+		return containsAny(site.ActiveWANLabel, words)
+	}) {
+		carrierSource = site.ActiveWANLabel
+	}
 	var own []string
 	for _, words := range cnCarriers {
-		if containsAny(isp, words) {
+		if containsAny(carrierSource, words) {
 			own = words
 		}
 	}
@@ -235,6 +242,7 @@ func testWANServer(output *json.Encoder, site config.SpeedTestConfig, meter *Tra
 	}
 	_ = output.Encode(WANEvent{
 		Phase:       "ping",
+		Server:      label,
 		Message:     "已连接 " + label + "，准备开始下载测速...",
 		SpeedSample: model.SpeedSample{Ms: server.Latency.Milliseconds()},
 	})
