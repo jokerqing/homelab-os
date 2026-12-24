@@ -10,6 +10,11 @@ export interface GlobeCamera {
 export interface SphericalRing {
   code: string;
   points: Array<[number, number]>; // [lat, lon]
+  verts: Float32Array; // flat unit sphere [x, y, z, ...]
+  cx: number;
+  cy: number;
+  cz: number;
+  sinRad: number;
 }
 
 export interface ProjectedPoint {
@@ -44,6 +49,12 @@ export const GLOBE_PRESETS: Record<GlobePreset, GlobeCamera> = {
   na: { lat: 34, lon: -118, zoom: 1.55 },
 };
 
+export function wrapLon(lon: number): number {
+  let next = ((lon + 180) % 360 + 360) % 360 - 180;
+  if (next === -180 && lon > 0) next = 180;
+  return next;
+}
+
 function mapXYToLonLat(x: number, y: number): [number, number] {
   let lon = x * 0.36 - 26;
   if (lon > 180) lon -= 360;
@@ -75,6 +86,35 @@ function subdivideRing(raw: Array<[number, number]>): Array<[number, number]> {
   return out;
 }
 
+function buildSphericalRing(code: string, points: Array<[number, number]>): SphericalRing {
+  const n = points.length;
+  const verts = new Float32Array(n * 3);
+  let sx = 0;
+  let sy = 0;
+  let sz = 0;
+  for (let i = 0; i < n; i++) {
+    const [vx, vy, vz] = latLonToVec3(points[i][0], points[i][1]);
+    verts[i * 3] = vx;
+    verts[i * 3 + 1] = vy;
+    verts[i * 3 + 2] = vz;
+    sx += vx;
+    sy += vy;
+    sz += vz;
+  }
+  const len = Math.hypot(sx, sy, sz) || 1;
+  const cx = sx / len;
+  const cy = sy / len;
+  const cz = sz / len;
+  let minDot = 1;
+  for (let i = 0; i < n; i++) {
+    const d = cx * verts[i * 3] + cy * verts[i * 3 + 1] + cz * verts[i * 3 + 2];
+    if (d < minDot) minDot = d;
+  }
+  const maxAng = Math.acos(Math.max(-1, Math.min(1, minDot)));
+  const sinRad = Math.min(0.99, Math.sin(maxAng) + 0.02);
+  return { code, points, verts, cx, cy, cz, sinRad };
+}
+
 function parseSvgRings(code: string, pathData: string): SphericalRing[] {
   const rings: SphericalRing[] = [];
   if (!pathData) return rings;
@@ -88,7 +128,7 @@ function parseSvgRings(code: string, pathData: string): SphericalRing[] {
       }
     }
     if (pts.length >= 3) {
-      rings.push({ code, points: subdivideRing(pts) });
+      rings.push(buildSphericalRing(code, subdivideRing(pts)));
     }
   }
   return rings;
@@ -105,6 +145,38 @@ export function getWorldCoastlineRings(): SphericalRing[] {
   }
   cachedRings = rings;
   return rings;
+}
+
+let cachedGraticule: Float32Array[] | null = null;
+
+export function getGraticuleLines(): Float32Array[] {
+  if (cachedGraticule) return cachedGraticule;
+  const lines: Float32Array[] = [];
+  for (let lat = -60; lat <= 60; lat += 30) {
+    const steps = 72; // -180..180 step 5
+    const arr = new Float32Array((steps + 1) * 3);
+    for (let i = 0; i <= steps; i++) {
+      const [vx, vy, vz] = latLonToVec3(lat, -180 + i * 5);
+      arr[i * 3] = vx;
+      arr[i * 3 + 1] = vy;
+      arr[i * 3 + 2] = vz;
+    }
+    lines.push(arr);
+  }
+  for (let lon = -180; lon < 180; lon += 30) {
+    const count = 35; // -84..84 step 5 (34*5=170 -> last clamped to 84)
+    const arr = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      const lat = Math.min(84, -84 + i * 5);
+      const [vx, vy, vz] = latLonToVec3(lat, lon);
+      arr[i * 3] = vx;
+      arr[i * 3 + 1] = vy;
+      arr[i * 3 + 2] = vz;
+    }
+    lines.push(arr);
+  }
+  cachedGraticule = lines;
+  return lines;
 }
 
 export function latLonToVec3(lat: number, lon: number): [number, number, number] {
@@ -153,22 +225,44 @@ export function sampleArc3D(
   laneOffset = 0,
   steps = 44,
 ): Array<{ lat: number; lon: number; alt: number }> {
+  const verts = sampleArcVerts3D(lat1, lon1, lat2, lon2, laneOffset, steps);
+  const pts: Array<{ lat: number; lon: number; alt: number }> = [];
+  for (let i = 0; i <= steps; i++) {
+    const x = verts[i * 3];
+    const y = verts[i * 3 + 1];
+    const z = verts[i * 3 + 2];
+    const alt = Math.hypot(x, y, z) || 1;
+    pts.push({
+      lat: Math.asin(Math.max(-1, Math.min(1, y / alt))) / DEG,
+      lon: Math.atan2(x / alt, z / alt) / DEG,
+      alt,
+    });
+  }
+  return pts;
+}
+
+export function sampleArcVerts3D(
+  lat1: number,
+  lon1: number,
+  lat2: number,
+  lon2: number,
+  laneOffset = 0,
+  steps = 44,
+): Float32Array {
   const a = latLonToVec3(lat1, lon1);
   const b = latLonToVec3(lat2, lon2);
   const dot = Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2]));
   const omega = Math.acos(dot);
   const sinOmega = Math.sin(omega);
   const lift = omega < 0.04 ? 0.06 : Math.min(0.36, 0.07 + (omega / Math.PI) * 0.42);
-  const cross: [number, number, number] = [
-    a[1] * b[2] - a[2] * b[1],
-    a[2] * b[0] - a[0] * b[2],
-    a[0] * b[1] - a[1] * b[0],
-  ];
-  const crossLen = Math.hypot(cross[0], cross[1], cross[2]) || 1;
-  const nx = cross[0] / crossLen;
-  const ny = cross[1] / crossLen;
-  const nz = cross[2] / crossLen;
-  const pts: Array<{ lat: number; lon: number; alt: number }> = [];
+  const crossX = a[1] * b[2] - a[2] * b[1];
+  const crossY = a[2] * b[0] - a[0] * b[2];
+  const crossZ = a[0] * b[1] - a[1] * b[0];
+  const crossLen = Math.hypot(crossX, crossY, crossZ) || 1;
+  const nx = crossX / crossLen;
+  const ny = crossY / crossLen;
+  const nz = crossZ / crossLen;
+  const out = new Float32Array((steps + 1) * 3);
   for (let i = 0; i <= steps; i++) {
     const t = i / steps;
     let x: number;
@@ -189,12 +283,13 @@ export function sampleArc3D(
     x += nx * bend;
     y += ny * bend;
     z += nz * bend;
-    const len = Math.hypot(x, y, z) || 1;
-    const lat = Math.asin(Math.max(-1, Math.min(1, y / len))) / DEG;
-    const lon = Math.atan2(x / len, z / len) / DEG;
-    pts.push({ lat, lon, alt: 1 + lift * 4 * t * (1 - t) });
+    const alt = 1 + lift * 4 * t * (1 - t);
+    const scale = alt / (Math.hypot(x, y, z) || 1);
+    out[i * 3] = x * scale;
+    out[i * 3 + 1] = y * scale;
+    out[i * 3 + 2] = z * scale;
   }
-  return pts;
+  return out;
 }
 
 export function layoutCityLabels(items: LabelCandidate[]): PlacedLabel[] {

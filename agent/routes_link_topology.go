@@ -24,6 +24,19 @@ type linkTopologyRoutes struct{ a *Agent }
 func (h linkTopologyRoutes) register(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/link-topology", h.handleSnapshot)
 	mux.HandleFunc("/api/v1/link-topology/probe", h.handleProbe)
+	if h.a != nil && h.a.sub.traffic != nil {
+		go func() {
+			defer recoverTask("link_topology_warmup")
+			time.Sleep(800 * time.Millisecond)
+			nodes := h.a.siteConfig().LinkTopology.Nodes
+			if len(nodes) == 0 {
+				return
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+			defer cancel()
+			_ = h.cachedNodeProbes(ctx, nodes, false)
+		}()
+	}
 }
 
 type linkNodeProbeResult struct {
@@ -120,8 +133,9 @@ type linkTopoSnapshot struct {
 }
 
 type linkTopoCacheEntry struct {
-	at      time.Time
-	results map[string]linkNodeProbeResult
+	at         time.Time
+	refreshing bool
+	results    map[string]linkNodeProbeResult
 }
 
 var (
@@ -146,10 +160,30 @@ func (h linkTopologyRoutes) handleSnapshot(w http.ResponseWriter, r *http.Reques
 func (h linkTopologyRoutes) cachedNodeProbes(ctx context.Context, nodes []config.LinkTopoNode, force bool) map[string]linkNodeProbeResult {
 	linkTopoCacheMu.Lock()
 	entry, ok := linkTopoCaches[h.a]
-	linkTopoCacheMu.Unlock()
-	if !force && ok && time.Since(entry.at) < linkTopoCacheTTL && len(entry.results) == len(nodes) {
-		return entry.results
+	if !force && ok && len(entry.results) == len(nodes) {
+		stale := time.Since(entry.at) >= linkTopoCacheTTL
+		startRefresh := stale && !entry.refreshing
+		if startRefresh {
+			entry.refreshing = true
+			linkTopoCaches[h.a] = entry
+		}
+		cached := entry.results
+		linkTopoCacheMu.Unlock()
+		if startRefresh {
+			nodesCopy := append([]config.LinkTopoNode(nil), nodes...)
+			go func() {
+				defer recoverTask("link_topology_bg_refresh")
+				bgCtx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+				defer cancel()
+				results := probeLinkNodes(bgCtx, nodesCopy)
+				linkTopoCacheMu.Lock()
+				linkTopoCaches[h.a] = linkTopoCacheEntry{at: time.Now(), results: results}
+				linkTopoCacheMu.Unlock()
+			}()
+		}
+		return cached
 	}
+	linkTopoCacheMu.Unlock()
 	results := probeLinkNodes(ctx, nodes)
 	linkTopoCacheMu.Lock()
 	linkTopoCaches[h.a] = linkTopoCacheEntry{at: time.Now(), results: results}
@@ -190,17 +224,32 @@ func probeLinkNodes(parent context.Context, nodes []config.LinkTopoNode) map[str
 func probeSingleLinkNode(parent context.Context, node config.LinkTopoNode) linkNodeProbeResult {
 	res := linkNodeProbeResult{CheckedAt: time.Now().UnixMilli()}
 	spec := node.Probe
+	var (
+		mu      sync.Mutex
+		wg      sync.WaitGroup
+		altRecv bool
+		altAvg  float64
+		altLoss float64
+	)
 	if spec.IP != "" {
-		if spec.TCPPort > 0 {
-			rtt, ok := probeTCPConnect(parent, net.JoinHostPort(spec.IP, strconv.Itoa(spec.TCPPort)), 1600*time.Millisecond)
-			res.Online = ok
-			if ok {
-				res.RttMs = rtt
-			} else {
-				res.LossPct = 100
+		wg.Add(1)
+		go func() {
+			defer recoverTask("link_topology_subprobe")
+			defer wg.Done()
+			if spec.TCPPort > 0 {
+				rtt, ok := probeTCPConnect(parent, net.JoinHostPort(spec.IP, strconv.Itoa(spec.TCPPort)), 1600*time.Millisecond)
+				mu.Lock()
+				res.Online = ok
+				if ok {
+					res.RttMs = rtt
+				} else {
+					res.LossPct = 100
+				}
+				mu.Unlock()
+				return
 			}
-		} else {
 			p := runPingProbe(parent, spec.IP, 2, 1, spec.DSCP)
+			mu.Lock()
 			res.Online = p.Received > 0
 			res.RttMs = p.AvgMs
 			res.LossPct = p.LossPct
@@ -209,27 +258,46 @@ func probeSingleLinkNode(parent context.Context, node config.LinkTopoNode) linkN
 			} else if spec.DSCP == 3 && p.Received > 0 {
 				res.Wan2RttMs = p.AvgMs
 			}
-		}
+			mu.Unlock()
+		}()
 	}
 	if spec.AltIP != "" {
-		pAlt := runPingProbe(parent, spec.AltIP, 2, 1, spec.AltDSCP)
-		if pAlt.Received > 0 {
-			if spec.AltDSCP == 2 {
-				res.Wan1RttMs = pAlt.AvgMs
-			} else if spec.AltDSCP == 3 {
-				res.Wan2RttMs = pAlt.AvgMs
+		wg.Add(1)
+		go func() {
+			defer recoverTask("link_topology_subprobe")
+			defer wg.Done()
+			pAlt := runPingProbe(parent, spec.AltIP, 2, 1, spec.AltDSCP)
+			if pAlt.Received > 0 {
+				mu.Lock()
+				altRecv = true
+				altAvg = pAlt.AvgMs
+				altLoss = pAlt.LossPct
+				if spec.AltDSCP == 2 {
+					res.Wan1RttMs = pAlt.AvgMs
+				} else if spec.AltDSCP == 3 {
+					res.Wan2RttMs = pAlt.AvgMs
+				}
+				mu.Unlock()
 			}
-			if !res.Online {
-				res.Online = true
-				res.RttMs = pAlt.AvgMs
-				res.LossPct = pAlt.LossPct
-			}
-		}
+		}()
 	}
 	if spec.HAProxyCSVURL != "" {
-		if summary := fetchHAProxyPoolSummary(parent, spec.HAProxyCSVURL); summary != "" {
-			res.PoolSummary = summary
-		}
+		wg.Add(1)
+		go func() {
+			defer recoverTask("link_topology_subprobe")
+			defer wg.Done()
+			if summary := fetchHAProxyPoolSummary(parent, spec.HAProxyCSVURL); summary != "" {
+				mu.Lock()
+				res.PoolSummary = summary
+				mu.Unlock()
+			}
+		}()
+	}
+	wg.Wait()
+	if altRecv && !res.Online {
+		res.Online = true
+		res.RttMs = altAvg
+		res.LossPct = altLoss
 	}
 	return res
 }

@@ -2,11 +2,13 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"homelab-agent/internal/config"
 )
@@ -144,5 +146,34 @@ func TestLinkTopologyICMPFilteredFallbackAndPathThresholds(t *testing.T) {
 	}, 0)
 	if verdictDown != "down" {
 		t.Fatalf("expected ICMP-filtered hop without E2E to be down, got %q", verdictDown)
+	}
+}
+
+func TestLinkTopologyCacheStaleWhileRevalidate(t *testing.T) {
+	a := &Agent{}
+	nodes := []config.LinkTopoNode{
+		{ID: "gw", Name: "GW", CityID: "home", CityName: "Home"},
+	}
+	stale := map[string]linkNodeProbeResult{
+		"gw": {Online: true, RttMs: 1.2, CheckedAt: time.Now().Add(-time.Minute).UnixMilli()},
+	}
+	linkTopoCacheMu.Lock()
+	linkTopoCaches[a] = linkTopoCacheEntry{at: time.Now().Add(-2 * linkTopoCacheTTL), results: stale}
+	linkTopoCacheMu.Unlock()
+	t.Cleanup(func() {
+		linkTopoCacheMu.Lock()
+		delete(linkTopoCaches, a)
+		linkTopoCacheMu.Unlock()
+	})
+	h := linkTopologyRoutes{a: a}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	t0 := time.Now()
+	got := h.cachedNodeProbes(ctx, nodes, false)
+	if elapsed := time.Since(t0); elapsed > 50*time.Millisecond {
+		t.Fatalf("expected SWR cache hit to return immediately, took %v", elapsed)
+	}
+	if !got["gw"].Online || got["gw"].RttMs != 1.2 {
+		t.Fatalf("expected stale cached result immediately, got %+v", got)
 	}
 }
