@@ -152,7 +152,7 @@ export function TopologyNodeOverlay({
                     {node.subtitle}
                   </span>
                 )}
-                {node.kind !== "isp" && (
+                {(node.kind !== "isp" || node.id.startsWith("isp-wan")) && (
                   <div className="mt-0.5 flex items-center gap-1 md:gap-1.5 whitespace-nowrap u5-mono text-[length:var(--u5-fs-xs)]">
                     <span className={isIdle ? "text-[var(--u5-ink-3)]/60" : "text-[var(--rate-up)]"}>
                       ↑{rateLabel(node.txMbps, narrow)}

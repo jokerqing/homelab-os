@@ -32,6 +32,7 @@ type PortsSnapshot struct {
 	WANRxBytes uint64
 	WANTxBytes uint64
 	WANOK      bool
+	PerWAN     map[string][2]uint64
 	SampleAt   time.Time
 }
 
@@ -213,6 +214,10 @@ func (s *Service) fetchPorts(ctx context.Context, now time.Time) (PortsSnapshot,
 		rxB, rxOK := parseUint64(it.RxByte)
 		txB, txOK := parseUint64(it.TxByte)
 		if rxOK && txOK {
+			if out.PerWAN == nil {
+				out.PerWAN = make(map[string][2]uint64, len(wanNames))
+			}
+			out.PerWAN[wn] = [2]uint64{rxB, txB}
 			out.WANRxBytes += rxB
 			out.WANTxBytes += txB
 			out.WANOK = true

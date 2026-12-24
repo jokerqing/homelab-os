@@ -192,6 +192,21 @@ export interface LiveTelemetryPayload {
     wanIsp?: string;
     wanAsn?: string;
     wanCarrierId?: "telecom" | "unicom" | "mobile" | "other";
+    wanLinks?: Array<{
+      id: string;
+      iface: string;
+      portId?: string;
+      label?: string;
+      carrierId?: "telecom" | "unicom" | "mobile" | "other";
+      online?: boolean;
+      ipv4?: string;
+      gateway?: string;
+      ipv6Prefix?: string;
+      rxMbps?: number | null;
+      txMbps?: number | null;
+      upLimitKbps?: number;
+      qdisc?: string;
+    }>;
     wanOnline?: boolean;
     wanLatencyMs?: number;
     wanHopMs?: number;
@@ -275,6 +290,7 @@ export interface LiveTelemetryPayload {
     proxyRates?: NetworkSnapshot["wanRates"];
     proxyRatePending?: boolean;
     memorySource?: string;
+    tunStack?: string;
     selections?: Record<string, string>;
     online: boolean;
     version?: string;

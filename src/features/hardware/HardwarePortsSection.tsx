@@ -3,7 +3,7 @@ import { useState } from "react";
 import type { EthernetPort, FanTelemetry, NetworkSnapshot } from "../../types/network";
 import { DeviceIcon } from "../../components/DeviceIcon";
 import { N150Chassis, type Perspective } from "../../components/N150Chassis";
-import { RB5009Chassis } from "../../components/RB5009Chassis";
+import { RB5009Chassis, isRB5009Router } from "../../components/RB5009Chassis";
 import { FrontInspector, FrontPorts } from "../../components/N150ChassisTwin";
 import {
   DualAreaChart,
@@ -69,10 +69,7 @@ export function HardwarePortsSection({
       ? activePortChart.labels
       : ["-12m", "-6m", tr("现在")];
 
-  const isRB5009 =
-    ports.length > 6 ||
-    snap.router.model.toLowerCase().includes("rb5009") ||
-    ports.some((p) => p.id.startsWith("ETHER") || p.id.startsWith("SFP"));
+  const isRB5009 = isRB5009Router(snap.router.model, ports);
 
   return (
     <section className="u5-m-card flex flex-col gap-3.5 p-4 lg:!rounded-none lg:!border-0 lg:!bg-transparent lg:p-0 lg:!shadow-none">

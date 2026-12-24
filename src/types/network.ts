@@ -425,6 +425,22 @@ export interface ActiveAppsSummary {
 
 export type SnapshotFreshness = "connecting" | "live" | "paused" | "stale";
 
+export interface WanLinkInfo {
+  id: string;
+  iface: string;
+  portId?: string;
+  label: string;
+  carrierId: "telecom" | "unicom" | "mobile" | "other";
+  online: boolean;
+  ipv4?: string;
+  gateway?: string;
+  ipv6Prefix?: string;
+  rxMbps?: number;
+  txMbps?: number;
+  upLimitMbps?: number;
+  qdisc?: string;
+}
+
 export interface NetworkSnapshot {
   freshness: SnapshotFreshness;
   flowsFreshness?: "live" | "stale";
@@ -456,6 +472,7 @@ export interface NetworkSnapshot {
     cpuPowerW?: number;
     powerWatts?: number;
     wanActive: "WAN1" | "WAN2";
+    wanLinks?: WanLinkInfo[];
     wanIp?: string;
     wanAddress?: {
       ipv6Prefix?: string;

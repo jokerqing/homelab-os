@@ -111,6 +111,22 @@ type TrafficTotals struct {
 	Proxy uint64 `json:"proxy"`
 }
 
+type WANLinkTelemetry struct {
+	ID          string   `json:"id"`
+	Iface       string   `json:"iface"`
+	PortID      string   `json:"portId,omitempty"`
+	Label       string   `json:"label,omitempty"`
+	CarrierID   string   `json:"carrierId,omitempty"`
+	Online      bool     `json:"online"`
+	IPv4        string   `json:"ipv4,omitempty"`
+	Gateway     string   `json:"gateway,omitempty"`
+	IPv6Prefix  string   `json:"ipv6Prefix,omitempty"`
+	RxMbps      *float64 `json:"rxMbps,omitempty"`
+	TxMbps      *float64 `json:"txMbps,omitempty"`
+	UpLimitKbps int      `json:"upLimitKbps,omitempty"`
+	Qdisc       string   `json:"qdisc,omitempty"`
+}
+
 type SystemTelemetry struct {
 	Host           string               `json:"host"`
 	Model          string               `json:"model,omitempty"`
@@ -132,6 +148,7 @@ type SystemTelemetry struct {
 	WanASN         string               `json:"wanAsn,omitempty"`
 	WanCarrierID   string               `json:"wanCarrierId,omitempty"`
 	WanOnline      bool                 `json:"wanOnline"`
+	WANLinks       []WANLinkTelemetry   `json:"wanLinks,omitempty"`
 	WanLatencyMs   *float64             `json:"wanLatencyMs"`       // to a public host
 	WanHopMs       *float64             `json:"wanHopMs,omitempty"` // to the carrier gateway
 	ConntrackCount *int                 `json:"conntrackCount"`
@@ -254,6 +271,7 @@ type MihomoTelemetry struct {
 	Online           bool                       `json:"online"`
 	Version          string                     `json:"version"`
 	Mode             string                     `json:"mode"`
+	TunStack         string                     `json:"tunStack,omitempty"`
 	MemoryMB         float64                    `json:"memoryMb"`
 	Connections      int                        `json:"connections"`
 	ProxyTrafficGB   float64                    `json:"proxyTrafficGb"`

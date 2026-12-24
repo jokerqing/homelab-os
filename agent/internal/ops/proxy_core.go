@@ -258,10 +258,15 @@ func BuildMihomoTelemetry(sum *traffic.LiveMihomoConnSummary, snap MihomoCachedS
 	if mode == "" {
 		mode = "rule"
 	}
+	tunStack := ""
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(snap.Version)), "dae") {
+		tunStack = "eBPF/TCX"
+	}
 	return model.MihomoTelemetry{
 		Online:           sum.Online,
 		Version:          snap.Version,
 		Mode:             mode,
+		TunStack:         tunStack,
 		MemoryMB:         memory,
 		MemorySource:     source,
 		Rates:            sum.Rates,

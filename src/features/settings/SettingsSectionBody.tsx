@@ -27,6 +27,7 @@ import { CapsuleSeg, OutlineSeg } from "../../components/v5/UniFiPrimitives";
 import { PRODUCT } from "../../lib/version";
 import { LanguageSetting } from "./LanguageSetting";
 import { AiAccessPanel } from "../../components/settings/AiAccessPanel";
+import { OverviewWanLinkDetail } from "../overview/OverviewDualWanCards";
 import { fmtKernel, type OtaStatus, type SettingKey } from "./SettingsNavConfig";
 
 interface SettingsSectionBodyProps {
@@ -298,24 +299,38 @@ export function SettingsSectionBody({
               <span>{armedKey === "wan" ? tr("确认重拨") : tr("PPPoE 重拨")}</span>
             </button>
           </div>
-          <div className="grid grid-cols-1 gap-x-8 gap-y-2.5 py-1 text-[length:var(--u5-fs-sm)] sm:grid-cols-2">
-            <div className="flex justify-between">
-              <span className="text-[var(--u5-ink-3)]">{tr("运营商线路")}</span>
-              <span className="font-medium text-[var(--u5-ink)]">{snap.router.ispDisplay || snap.router.ispName}</span>
+          {(snap.router.wanLinks?.length ?? 0) >= 2 ? (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {snap.router.wanLinks!.map((wl) => (
+                <div
+                  key={wl.id}
+                  className="flex flex-col gap-2 rounded-[var(--u5-r-panel)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] p-3.5"
+                >
+                  <span className="u5-mono text-[length:var(--u5-fs-xs)] font-semibold text-[var(--u5-ink-3)]">{wl.id}</span>
+                  <OverviewWanLinkDetail link={wl} />
+                </div>
+              ))}
             </div>
-            <div className="flex justify-between">
-              <span className="text-[var(--u5-ink-3)]">{tr("公网 IPv4")}</span>
-              <span className="u5-mono font-medium text-[var(--u5-ink)]">{snap.router.wanIp || "—"}</span>
+          ) : (
+            <div className="grid grid-cols-1 gap-x-8 gap-y-2.5 py-1 text-[length:var(--u5-fs-sm)] sm:grid-cols-2">
+              <div className="flex justify-between">
+                <span className="text-[var(--u5-ink-3)]">{tr("运营商线路")}</span>
+                <span className="font-medium text-[var(--u5-ink)]">{snap.router.ispDisplay || snap.router.ispName}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-[var(--u5-ink-3)]">{tr("公网 IPv4")}</span>
+                <span className="u5-mono font-medium text-[var(--u5-ink)]">{snap.router.wanIp || "—"}</span>
+              </div>
+              <div className="flex flex-col justify-between gap-1 [overflow-wrap:anywhere] md:flex-row">
+                <span className="text-[var(--u5-ink-3)]">{tr("IPv6 前缀")}</span>
+                <span className="u5-mono font-medium text-[var(--u5-ink)]">{snap.router.wanAddress?.ipv6Prefix || "—"}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-[var(--u5-ink-3)]">{tr("当前拨号状态")}</span>
+                <span className="font-medium text-[var(--u5-ok)]">{snap.router.publicState}</span>
+              </div>
             </div>
-            <div className="flex flex-col justify-between gap-1 [overflow-wrap:anywhere] md:flex-row">
-              <span className="text-[var(--u5-ink-3)]">{tr("IPv6 前缀")}</span>
-              <span className="u5-mono font-medium text-[var(--u5-ink)]">{snap.router.wanAddress?.ipv6Prefix || "—"}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-[var(--u5-ink-3)]">{tr("当前拨号状态")}</span>
-              <span className="font-medium text-[var(--u5-ok)]">{snap.router.publicState}</span>
-            </div>
-          </div>
+          )}
         </section>
         <WanEventsPanel />
       </>

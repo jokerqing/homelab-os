@@ -13,6 +13,8 @@ import type { NetworkSnapshot, SnapshotFreshness } from "../../types/network";
 import type { PingProbeItem } from "../../engine/policy6Api";
 import { IspCarrierLogo } from "../../components/IspCarrierLogo";
 import { N150Chassis } from "../../components/N150Chassis";
+import { RB5009MiniHero, isRB5009Router } from "../../components/RB5009Chassis";
+import { OverviewDualWanSummary, OverviewWanLinkDetail } from "./OverviewDualWanCards";
 import { CapsuleSeg, DualAreaChart, VendorLatencyGrid, fmtGb, fmtMbps, fmtUptimeZh } from "../../components/v5/UniFiPrimitives";
 
 export interface OverviewChartSeries {
@@ -169,6 +171,21 @@ export function OverviewThroughputPanel({
             <span className="text-[var(--rate-up)]">↑ {fmtMbps(snap.router.wan1UpMbps)}</span>
             <span className="text-[var(--rate-down)]">↓ {fmtMbps(snap.router.wan1DownMbps)}</span>
           </span>
+          {(snap.router.wanLinks?.length ?? 0) >= 2 && (
+            <div className="flex flex-wrap items-center gap-2">
+              {snap.router.wanLinks!.map((wl) => (
+                <span
+                  key={wl.id}
+                  className="u5-mono inline-flex items-center gap-1.5 rounded-[var(--u5-r-xs)] bg-[var(--u5-subtle)] px-2 py-0.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]"
+                >
+                  <IspCarrierLogo carrierId={wl.carrierId} size={12} />
+                  <span className="font-semibold text-[var(--u5-ink)]">{wl.id}</span>
+                  <span className="text-[var(--rate-up)]">↑ {fmtMbps(wl.txMbps)}</span>
+                  <span className="text-[var(--rate-down)]">↓ {fmtMbps(wl.rxMbps)}</span>
+                </span>
+              ))}
+            </div>
+          )}
         </div>
         <div className="u5-mono flex flex-wrap items-center gap-3 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
           {hasPeak && (
@@ -193,8 +210,8 @@ export function OverviewThroughputPanel({
 
 export interface OverviewWanSidebarProps {
   snap: NetworkSnapshot;
-  sidebarTab: "wan1" | "tailscale";
-  onSidebarTabChange: (tab: "wan1" | "tailscale") => void;
+  sidebarTab: "wan1" | "wan2" | "tailscale";
+  onSidebarTabChange: (tab: "wan1" | "wan2" | "tailscale") => void;
   pings: PingProbeItem[] | null;
   upPorts: number;
   onlineCount: number;
@@ -248,6 +265,14 @@ export function OverviewWanSection({
           conns: a.connections,
         }));
 
+  const wanLinks = snap.router.wanLinks ?? [];
+  const hasDualWan = wanLinks.length >= 2;
+  const wan2Link = wanLinks.find((w) => w.id === "WAN2") ?? wanLinks[1];
+  const isRB5009 = isRB5009Router(snap.router.model, snap.ports);
+  const isDae = /^dae\b/i.test(snap.mihomo.version || "");
+  const effectiveTab: "wan1" | "wan2" | "tailscale" =
+    sidebarTab === "wan2" && !hasDualWan ? "wan1" : sidebarTab;
+
   return (
     <aside className="u5-sticky-rail u5-pane-scroll flex min-h-0 flex-col justify-start gap-4 border-r border-[var(--u5-hairline)] bg-[var(--u5-canvas)] px-5 py-4">
       <section className="flex flex-col gap-2.5">
@@ -257,8 +282,12 @@ export function OverviewWanSection({
           className="group flex flex-col items-center gap-1 pt-0.5 text-center"
           title={tr("查看硬件与物理网口")}
         >
-          <div className="flex h-[122px] w-full items-center justify-center">
-            <N150Chassis size={212} leads ports={snap.ports} />
+          <div className="flex min-h-[122px] w-full items-center justify-center">
+            {isRB5009 ? (
+              <RB5009MiniHero ports={snap.ports} />
+            ) : (
+              <N150Chassis size={212} leads ports={snap.ports} />
+            )}
           </div>
           <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
             {tr("运行 {0}", fmtUptimeZh(snap.router.uptimeSec))}
@@ -282,15 +311,25 @@ export function OverviewWanSection({
 
         <CapsuleSeg
           className="w-full [&>button]:flex-1"
-          value={sidebarTab}
+          value={effectiveTab}
           onChange={onSidebarTabChange}
-          options={[
-            { id: "wan1", label: "WAN1" },
-            { id: "tailscale", label: "Tailscale" },
-          ]}
+          options={
+            hasDualWan
+              ? [
+                  { id: "wan1", label: "WAN1" },
+                  { id: "wan2", label: "WAN2" },
+                  { id: "tailscale", label: "Tailscale" },
+                ]
+              : [
+                  { id: "wan1", label: "WAN1" },
+                  { id: "tailscale", label: "Tailscale" },
+                ]
+          }
         />
 
-        {sidebarTab === "wan1" ? (
+        {effectiveTab === "wan2" && wan2Link ? (
+          <OverviewWanLinkDetail link={wan2Link} />
+        ) : effectiveTab === "wan1" ? (
           <div className="flex flex-col text-[length:var(--u5-fs-sm)]">
             <div className="flex items-center justify-between gap-3 py-[3px]">
               <span className="shrink-0 whitespace-nowrap text-[var(--u5-ink-2)]">WAN IPv4</span>
@@ -321,7 +360,9 @@ export function OverviewWanSection({
             <div className="flex items-center justify-between gap-3 py-[3px]">
               <span className="shrink-0 whitespace-nowrap text-[var(--u5-ink-2)]">{tr("代理内核")}</span>
               <button type="button" onClick={onOpenProxy} className="u5-mono whitespace-nowrap font-medium text-[var(--u5-blue)] hover:underline">
-                {tr("{0} {1} 连接", snap.mihomo.mode === "rule" ? tr("智能分流") : snap.mihomo.mode === "global" ? tr("全局代理") : tr("全部直连"), snap.mihomo.activeConnections)}
+                {isDae
+                  ? tr("DAE {0} ({1})", snap.mihomo.mode === "direct" ? tr("已暂停") : "eBPF", snap.mihomo.activeConnections ?? 0)
+                  : tr("{0} {1} 连接", snap.mihomo.mode === "rule" ? tr("智能分流") : snap.mihomo.mode === "global" ? tr("全局代理") : tr("全部直连"), snap.mihomo.activeConnections)}
               </button>
             </div>
           </div>
@@ -358,15 +399,17 @@ export function OverviewWanSection({
       <section className="flex flex-col gap-2 border-t border-[var(--u5-hairline)] pt-3.5">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-1.5">
-            <IspCarrierLogo carrierId={snap.router.ispCarrierId} size={17} />
+            {!hasDualWan && <IspCarrierLogo carrierId={snap.router.ispCarrierId} size={17} />}
             <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
-              {snap.router.ispDisplay || snap.router.ispName || tr("宽带接入")}
+              {hasDualWan ? tr("双线宽带接入") : snap.router.ispDisplay || snap.router.ispName || tr("宽带接入")}
             </span>
           </div>
           <button type="button" onClick={onOpenSpeed} className="text-[length:var(--u5-fs-sm)] font-medium text-[var(--u5-blue)] hover:underline">
             {tr("测速")}
           </button>
         </div>
+
+        {hasDualWan && <OverviewDualWanSummary links={wanLinks} />}
 
         <div className="flex flex-col text-[length:var(--u5-fs-sm)]">
           <div className="flex items-center justify-between py-0.5">

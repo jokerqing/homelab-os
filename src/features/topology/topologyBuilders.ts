@@ -283,18 +283,7 @@ function buildOrientedGraph(input: BuildGraphInput, isVertical: boolean) {
     });
   };
 
-  const ispPos = pt(isVertical ? 58 : 92, rootPos);
   const gwPos = pt(isVertical ? 204 : 310, rootPos);
-  const isp: TopoNode = {
-    id: "isp",
-    ...ispPos,
-    title: "Internet (WAN)",
-    kind: "isp",
-    carrierId: snap.router.ispCarrierId,
-    rxMbps: totalDown,
-    txMbps: totalUp,
-    online: snap.wanOnline,
-  };
   const gw: TopoNode = {
     id: "gateway",
     ...gwPos,
@@ -306,8 +295,42 @@ function buildOrientedGraph(input: BuildGraphInput, isVertical: boolean) {
     collapsibleKey: "gateway",
     collapsedCount: onlineCount,
   };
-  outNodes.push(isp, gw);
-  pushEdge("e-isp-gw", isp, gw, isVertical ? 34 : 30, isVertical ? 34 : 46, totalDown, totalUp);
+  const wanLinks = snap.router.wanLinks ?? [];
+  if (wanLinks.length >= 2) {
+    const spread = isVertical ? 96 : 78;
+    const ispNodes = wanLinks.slice(0, 2).map((wl, idx) => {
+      const pos = pt(isVertical ? 58 : 92, rootPos + (idx === 0 ? -spread : spread));
+      return {
+        id: `isp-${wl.id.toLowerCase()}`,
+        ...pos,
+        title: `${wl.id} ${wl.label}`,
+        subtitle: wl.ipv4 || undefined,
+        kind: "isp" as const,
+        carrierId: wl.carrierId,
+        rxMbps: wl.rxMbps,
+        txMbps: wl.txMbps,
+        online: wl.online,
+      };
+    });
+    outNodes.push(...ispNodes, gw);
+    ispNodes.forEach((n, idx) => {
+      pushEdge(`e-isp${idx + 1}-gw`, n, gw, isVertical ? 34 : 30, isVertical ? 34 : 46, n.rxMbps, n.txMbps);
+    });
+  } else {
+    const ispPos = pt(isVertical ? 58 : 92, rootPos);
+    const isp: TopoNode = {
+      id: "isp",
+      ...ispPos,
+      title: "Internet (WAN)",
+      kind: "isp",
+      carrierId: snap.router.ispCarrierId,
+      rxMbps: totalDown,
+      txMbps: totalUp,
+      online: snap.wanOnline,
+    };
+    outNodes.push(isp, gw);
+    pushEdge("e-isp-gw", isp, gw, isVertical ? 34 : 30, isVertical ? 34 : 46, totalDown, totalUp);
+  }
 
   const apDepth = isVertical ? 374 : 555;
   const directSsidDepth = isVertical ? 374 : hasAp ? 795 : 590;

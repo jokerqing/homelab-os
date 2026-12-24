@@ -15,6 +15,7 @@ import type {
   StorageDrive,
   SystemPlugin,
   UsNode,
+  WanLinkInfo,
 } from "../../types/network.ts";
 import {
   canCloseFlow,
@@ -83,6 +84,50 @@ export function mergeLiveTelemetry(
       ? live.tailscale
       : undefined;
 
+  const nextWanLinksRaw: WanLinkInfo[] = Array.isArray(sys.wanLinks)
+    ? sys.wanLinks
+        .filter((wl) => wl && typeof wl === "object" && typeof wl.id === "string" && wl.id.trim() !== "")
+        .map((wl) => {
+          const cid =
+            wl.carrierId === "telecom" || wl.carrierId === "unicom" || wl.carrierId === "mobile"
+              ? wl.carrierId
+              : "other";
+          const fallbackPort = rawPorts.find(
+            (p) =>
+              p &&
+              typeof p === "object" &&
+              ((wl.portId && typeof p.id === "string" && p.id.toLowerCase() === wl.portId.toLowerCase()) ||
+                p.role === wl.id)
+          );
+          const rx = finiteNum(wl.rxMbps) ?? (fallbackPort && fallbackPort.ratesValid !== false ? finiteNum(fallbackPort.rxMbps) : undefined);
+          const tx = finiteNum(wl.txMbps) ?? (fallbackPort && fallbackPort.ratesValid !== false ? finiteNum(fallbackPort.txMbps) : undefined);
+          const upLim = typeof wl.upLimitKbps === "number" && wl.upLimitKbps > 0 ? Math.round(wl.upLimitKbps / 1000) : undefined;
+          const fallbackLabel =
+            cid === "telecom"
+              ? tr("中国电信")
+              : cid === "mobile"
+                ? tr("中国移动")
+                : cid === "unicom"
+                  ? tr("中国联通")
+                  : wl.id;
+          return {
+            id: wl.id,
+            iface: cleanStr(wl.iface) || wl.id,
+            portId: cleanStr(wl.portId) || undefined,
+            label: cleanStr(wl.label) || fallbackLabel,
+            carrierId: cid,
+            online: wl.online === true,
+            ipv4: cleanStr(wl.ipv4) || undefined,
+            gateway: cleanStr(wl.gateway) || undefined,
+            ipv6Prefix: cleanStr(wl.ipv6Prefix) || undefined,
+            rxMbps: rx,
+            txMbps: tx,
+            upLimitMbps: upLim,
+            qdisc: cleanStr(wl.qdisc) || undefined,
+          };
+        })
+    : [];
+
   const osVersion = (typeof sys.osVersion === "string" && sys.osVersion) || base.router.osVersion;
   const isRouterOS = osVersion.startsWith("RouterOS");
   const nextRouterRaw = {
@@ -119,6 +164,7 @@ export function mergeLiveTelemetry(
     wan1LatencyMs: latMs,
     carrierHopMs: finiteNum(sys.wanHopMs),
     wanIp: wanIpStr,
+    wanLinks: nextWanLinksRaw.length > 0 ? reuseArrayIfEqual(base.router.wanLinks ?? [], nextWanLinksRaw, (w) => w.id) : undefined,
     wanAddress: wanIpStr ? sys.wanAddress : undefined,
     ispName: wanLabel,
     ispDisplay: typeof sys.wanIsp === "string" && sys.wanIsp ? sys.wanIsp : undefined,
@@ -459,7 +505,12 @@ export function mergeLiveTelemetry(
         proxyRatePending: mihomoRaw.proxyRatePending,
         memorySource: typeof mihomoRaw.memorySource === "string" ? mihomoRaw.memorySource : undefined,
         mode: mMode,
-        tunStack: "Nikki / tproxy",
+        tunStack:
+          typeof mihomoRaw.tunStack === "string" && mihomoRaw.tunStack.trim()
+            ? mihomoRaw.tunStack.trim()
+            : /^dae\b/i.test(typeof mihomoRaw.version === "string" ? mihomoRaw.version : "")
+              ? "eBPF/TCX"
+              : "Nikki / tproxy",
         memoryMb: finiteNum(mihomoRaw.memoryMb),
         activeConnections: finiteNum(mihomoRaw.connections),
         proxyTrafficGb: finiteNum(mihomoRaw.proxyTrafficGb),

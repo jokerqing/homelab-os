@@ -850,4 +850,10 @@ export const SERVER_EN: Record<string, string> = {
   "请提供 mac、ip 或 gateway=true": "Provide mac, ip, or gateway=true",
   "未找到匹配设备": "Matching device not found",
   "RouterOS 只读模式下不支持修改底层路由配置": "Modifying gateway configuration is disabled in RouterOS read-only mode",
+  "DAE 透明代理运维操作": "DAE transparent proxy action",
+  "DAE 控制接口暂不可达": "DAE control API is unreachable",
+  "当前代理内核未启用 DAE 控制接口": "The active proxy core does not expose the DAE control API",
+  "DAE 执行操作失败: {0}": "DAE action failed: {0}",
+  "DAE 操作执行失败": "DAE action failed",
+  "DAE 执行操作: {0}": "DAE action: {0}",
 };

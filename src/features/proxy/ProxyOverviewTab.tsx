@@ -42,6 +42,7 @@ import {
 } from "./ProxyHelpers";
 import { latencyTextClass } from "../../lib/signalTone";
 import { TargetLabel } from "./ProxyFlowsTab";
+import { DaeEngineBanner, DaeModePicker, isDaeCore, useDaeStatus } from "./DaeControlPanel";
 
 type AnalyticsWin = Extract<TrafficAnalyticsWindow, "24h" | "7d" | "30d" | "90d">;
 type RankTab = "domains" | "rules" | "proxies" | "clients";
@@ -118,13 +119,19 @@ function ProxyOverviewRail({
     <aside className="u5-sticky-rail u5-pane-scroll flex min-h-0 flex-col justify-start gap-3 border-r border-[var(--u5-hairline)] bg-[var(--u5-canvas)] px-4 py-4">
       <section className="flex flex-col gap-2.5">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[length:var(--u5-fs-base)] font-semibold text-[var(--u5-ink)]">{tr("代理核心与分流")}</span>
+          <span className="text-[length:var(--u5-fs-base)] font-semibold text-[var(--u5-ink)]">
+            {isDaeCore(snap.mihomo.version) ? tr("DAE eBPF 透明代理") : tr("代理核心与分流")}
+          </span>
           <span className={`u5-mono text-[length:var(--u5-fs-xs)] font-medium ${snap.mihomo.online ? "text-[var(--u5-ok)]" : "text-[var(--u5-bad)]"}`}>
             {snap.mihomo.online ? tr("运行中") : tr("离线")}
           </span>
         </div>
 
-        <SafeModePicker mode={snap.mihomo.mode} onConfirmMode={(next) => void onChangeMode(next)} />
+        {isDaeCore(snap.mihomo.version) ? (
+          <DaeModePicker mode={snap.mihomo.mode} onConfirmMode={(next) => void onChangeMode(next)} />
+        ) : (
+          <SafeModePicker mode={snap.mihomo.mode} onConfirmMode={(next) => void onChangeMode(next)} />
+        )}
 
         <div className="flex flex-col text-[length:var(--u5-fs-sm)]">
           <div className="flex items-center justify-between py-[3px]">
@@ -717,6 +724,8 @@ export function ProxyOverviewTab({
   }, [analyticsWin]);
 
   // Labels follow the period the figures belong to, not the one still loading.
+  const isDae = isDaeCore(snap.mihomo.version);
+  const daeState = useDaeStatus(isDae);
   const shownWin = (reportState.data?.window as AnalyticsWin | undefined) ?? analyticsWin;
   const refreshing = shownWin !== analyticsWin;
   const totals = windowTotals(reportState.data, shownWin);
@@ -843,6 +852,7 @@ export function ProxyOverviewTab({
       />
 
       <main className="u5-pane-scroll flex min-h-0 min-w-0 flex-col gap-6 bg-[var(--u5-canvas)] px-4 py-6 lg:px-8">
+        {isDae && <DaeEngineBanner status={daeState.status} onReload={daeState.reload} />}
         <section className="flex flex-col gap-2">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2.5">

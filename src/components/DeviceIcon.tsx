@@ -53,6 +53,9 @@ export function DeviceIcon({ kind, mac = "", ip = "", name = "", size = 22, dim 
     return index.get(mac.toUpperCase()) ?? index.get(ip) ?? index.get(name) ?? (isRouter(ip, name, s.snap.router) ? "gateway" : undefined);
   });
   const shown = known ?? namedKind(name, mac, ip);
+  const gwPorts = useTelemetrySlice((s: TelemetryState) =>
+    shown === "gateway" && s.snap.ports.length > 6 ? s.snap.ports : undefined
+  );
   return (
     <span
       aria-hidden="true"
@@ -61,7 +64,7 @@ export function DeviceIcon({ kind, mac = "", ip = "", name = "", size = 22, dim 
     >
       {shown ? (
         <span className="inline-flex shrink-0" style={{ transform: `scale(${size / 28})` }}>
-          <HardwareGlyph kind={shown} size="xs" />
+          <HardwareGlyph kind={shown} ports={gwPorts} size="xs" />
         </span>
       ) : (
         <IconLaptop size={Math.round(size * 0.7)} className="text-[var(--u5-ink-3)]" />

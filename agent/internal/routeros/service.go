@@ -26,6 +26,7 @@ type Service struct {
 	clients    clientsCache
 	seenFlows  map[string]flowState
 	flowsInit  bool
+	wanRates   map[string][2]float64
 	ctSnap     atomic.Pointer[gw.ConntrackSnapshot]
 }
 
@@ -44,6 +45,7 @@ func NewService(site *config.SiteConfig, uiActive func() bool) (*Service, error)
 		uiActive:  uiActive,
 		ethLinks:  make(map[string]ethLinkMeta),
 		seenFlows: make(map[string]flowState),
+		wanRates:  make(map[string][2]float64),
 	}
 	s.ctSnap.Store(&gw.ConntrackSnapshot{PerIP: map[string]int{}})
 	return s, nil
@@ -160,6 +162,33 @@ func (s *Service) LANPorts() map[string]string {
 	}
 	out := make(map[string]string, len(s.clients.lanPorts))
 	for k, v := range s.clients.lanPorts {
+		out[k] = v
+	}
+	return out
+}
+
+// RecordWANRates stores the latest per-WAN instantaneous Mbps rates ([0]=rx, [1]=tx).
+func (s *Service) RecordWANRates(rates map[string][2]float64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.wanRates == nil {
+		s.wanRates = make(map[string][2]float64, len(rates))
+	}
+	clear(s.wanRates)
+	for k, v := range rates {
+		s.wanRates[k] = v
+	}
+}
+
+// WANRates returns a copy of the latest per-WAN instantaneous Mbps rates.
+func (s *Service) WANRates() map[string][2]float64 {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if len(s.wanRates) == 0 {
+		return nil
+	}
+	out := make(map[string][2]float64, len(s.wanRates))
+	for k, v := range s.wanRates {
 		out[k] = v
 	}
 	return out

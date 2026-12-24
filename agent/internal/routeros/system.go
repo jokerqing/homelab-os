@@ -2,6 +2,7 @@ package routeros
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
@@ -29,10 +30,32 @@ type restHealthEntry struct {
 
 type restIPAddress struct {
 	Address         string `json:"address"`
+	Network         string `json:"network"`
 	Interface       string `json:"interface"`
 	ActualInterface string `json:"actual-interface"`
 	Disabled        string `json:"disabled"`
 	Invalid         string `json:"invalid"`
+}
+
+type restPPPoEClient struct {
+	Name     string `json:"name"`
+	Iface    string `json:"interface"`
+	Running  string `json:"running"`
+	Disabled string `json:"disabled"`
+}
+
+type restIPv6Pool struct {
+	Name         string `json:"name"`
+	Prefix       string `json:"prefix"`
+	ActualPrefix string `json:"actual-prefix"`
+}
+
+type restIPv6Address struct {
+	Address   string `json:"address"`
+	Interface string `json:"interface"`
+	FromPool  string `json:"from-pool"`
+	Global    string `json:"global"`
+	Disabled  string `json:"disabled"`
 }
 
 type restQueueTree struct {
@@ -136,12 +159,24 @@ func (s *Service) fetchSystem(ctx context.Context, now time.Time) (systemCache, 
 		}
 	}
 
-	wanIP, wanUp, lanIP := s.resolveAddresses(ctx)
+	wanIP, wanUp, lanIP, addrMap, gwMap := s.resolveAddresses(ctx)
 	sys.WanIP = wanIP
 	sys.WanOnline = wanUp
 	sys.LanIP = lanIP
 
-	sqm := s.fetchSQM(ctx)
+	sqm, sqmByParent := s.fetchSQM(ctx)
+	wanLinks := s.buildWANLinks(ctx, addrMap, gwMap, sqmByParent)
+	if len(wanLinks) > 0 {
+		sys.WANLinks = wanLinks
+		sys.WanCarrierID = wanLinks[0].CarrierID
+		sys.WanISP = wanLinks[0].Label
+		for _, wl := range wanLinks {
+			if wl.IPv6Prefix != "" {
+				sys.WanAddress = &model.WANAddressSummary{Prefix: wl.IPv6Prefix}
+				break
+			}
+		}
+	}
 	services := s.fetchServices(ctx, wanUp)
 
 	return systemCache{
@@ -155,13 +190,14 @@ func (s *Service) fetchSystem(ctx context.Context, now time.Time) (systemCache, 
 	}, nil
 }
 
-func (s *Service) resolveAddresses(ctx context.Context) (wanIP string, wanUp bool, lanIP string) {
+func (s *Service) resolveAddresses(ctx context.Context) (wanIP string, wanUp bool, lanIP string, byIface, gwByIface map[string]string) {
 	lanIP = strings.TrimSpace(s.site.GatewayIP)
+	byIface = make(map[string]string)
+	gwByIface = make(map[string]string)
 	var addrs []restIPAddress
 	if err := s.client.GetJSON(ctx, "ip/address", &addrs); err != nil {
-		return "", false, lanIP
+		return "", false, lanIP, byIface, gwByIface
 	}
-	byIface := make(map[string]string, len(addrs))
 	for _, a := range addrs {
 		if parseBool(a.Disabled) || parseBool(a.Invalid) {
 			continue
@@ -176,6 +212,7 @@ func (s *Service) resolveAddresses(ctx context.Context) (wanIP string, wanUp boo
 		}
 		if _, exists := byIface[ifName]; !exists {
 			byIface[ifName] = ip
+			gwByIface[ifName] = strings.TrimSpace(a.Network)
 		}
 	}
 	for _, wn := range s.site.RouterOS.WANInterfaces {
@@ -193,13 +230,119 @@ func (s *Service) resolveAddresses(ctx context.Context) (wanIP string, wanUp boo
 			}
 		}
 	}
-	return wanIP, wanUp, lanIP
+	return wanIP, wanUp, lanIP, byIface, gwByIface
 }
 
-func (s *Service) fetchSQM(ctx context.Context) model.SQMTelemetry {
+func inferCarrierID(hints ...string) string {
+	joined := strings.ToLower(strings.Join(hints, " "))
+	switch {
+	case strings.Contains(joined, "cmcc") || strings.Contains(joined, "mobile") || strings.Contains(joined, "chinamobile"):
+		return "mobile"
+	case strings.Contains(joined, "unicom") || (strings.Contains(joined, "cu") && strings.Contains(joined, "wan")):
+		return "unicom"
+	case strings.Contains(joined, "telecom") || strings.Contains(joined, "chinanet") || strings.Contains(joined, "ct-") || strings.Contains(joined, "pppoe-out1"):
+		return "telecom"
+	default:
+		return "other"
+	}
+}
+
+func (s *Service) buildWANLinks(ctx context.Context, addrMap, gwMap map[string]string, sqmByParent map[string]model.SQMTelemetry) []model.WANLinkTelemetry {
+	wanIfaces := s.site.RouterOS.WANInterfaces
+	if len(wanIfaces) == 0 {
+		return nil
+	}
+	pppoeMap := make(map[string]restPPPoEClient)
+	var pppoeClients []restPPPoEClient
+	if err := s.client.GetJSON(ctx, "interface/pppoe-client?.proplist=name,interface,running,disabled", &pppoeClients); err == nil {
+		for _, pc := range pppoeClients {
+			pppoeMap[pc.Name] = pc
+		}
+	}
+	portLabelByID := make(map[string]string, len(s.site.RouterOS.Ports))
+	portByRole := make(map[string]string, len(s.site.RouterOS.Ports))
+	for _, p := range s.site.RouterOS.Ports {
+		portLabelByID[p.ID] = p.Label
+		if p.Role != "" {
+			portByRole[p.Role] = p.ID
+		}
+	}
+	v6ByPool := make(map[string]string)
+	var v6Pools []restIPv6Pool
+	if err := s.client.GetJSON(ctx, "ipv6/pool?.proplist=name,prefix,actual-prefix", &v6Pools); err == nil {
+		for _, p := range v6Pools {
+			pref := strings.TrimSpace(p.ActualPrefix)
+			if pref == "" {
+				pref = strings.TrimSpace(p.Prefix)
+			}
+			if pref != "" {
+				v6ByPool[p.Name] = pref
+			}
+		}
+	}
+	v6IfaceHasGlobal := make(map[string]bool)
+	var v6Addrs []restIPv6Address
+	if err := s.client.GetJSON(ctx, "ipv6/address?.proplist=address,interface,from-pool,global,disabled", &v6Addrs); err == nil {
+		for _, a := range v6Addrs {
+			if parseBool(a.Disabled) || !parseBool(a.Global) {
+				continue
+			}
+			v6IfaceHasGlobal[a.Interface] = true
+		}
+	}
+
+	out := make([]model.WANLinkTelemetry, 0, len(wanIfaces))
+	for i, iface := range wanIfaces {
+		id := fmt.Sprintf("WAN%d", i+1)
+		pc, hasPC := pppoeMap[iface]
+		portID := strings.TrimSpace(pc.Iface)
+		if portID == "" {
+			portID = portByRole[id]
+		}
+		customLabel := s.site.RouterOS.WANLabels[iface]
+		carrier := inferCarrierID(iface, customLabel, portLabelByID[portID])
+		ipv4 := addrMap[iface]
+		online := ipv4 != ""
+		if hasPC {
+			online = online && parseBool(pc.Running) && !parseBool(pc.Disabled)
+		}
+		prefix := ""
+		for pName, pVal := range v6ByPool {
+			if carrier != "other" && inferCarrierID(pName) == carrier {
+				prefix = pVal
+				break
+			}
+		}
+		if prefix == "" && v6IfaceHasGlobal[iface] && len(v6ByPool) == 1 {
+			for _, pVal := range v6ByPool {
+				prefix = pVal
+			}
+		}
+		link := model.WANLinkTelemetry{
+			ID:         id,
+			Iface:      iface,
+			PortID:     portID,
+			Label:      customLabel,
+			CarrierID:  carrier,
+			Online:     online,
+			IPv4:       ipv4,
+			Gateway:    gwMap[iface],
+			IPv6Prefix: prefix,
+		}
+		if sq, ok := sqmByParent[iface]; ok {
+			link.UpLimitKbps = sq.UpKbps
+			link.Qdisc = sq.Qdisc
+		}
+		out = append(out, link)
+	}
+	return out
+}
+
+func (s *Service) fetchSQM(ctx context.Context) (model.SQMTelemetry, map[string]model.SQMTelemetry) {
+	byParent := make(map[string]model.SQMTelemetry)
 	var queues []restQueueTree
 	if err := s.client.GetJSON(ctx, "queue/tree", &queues); err != nil {
-		return model.SQMTelemetry{}
+		return model.SQMTelemetry{}, byParent
 	}
 	var qtypes []restQueueType
 	typeMap := map[string]restQueueType{}
@@ -208,6 +351,7 @@ func (s *Service) fetchSQM(ctx context.Context) model.SQMTelemetry {
 			typeMap[qt.Name] = qt
 		}
 	}
+	var primary model.SQMTelemetry
 	for _, q := range queues {
 		if parseBool(q.Disabled) || parseBool(q.Invalid) {
 			continue
@@ -220,14 +364,18 @@ func (s *Service) fetchSQM(ctx context.Context) model.SQMTelemetry {
 		if !ok || bps == 0 {
 			bps, _ = parseUint64(q.MaxLimit)
 		}
-		return model.SQMTelemetry{
+		sq := model.SQMTelemetry{
 			Enabled: true,
 			Iface:   q.Parent,
 			UpKbps:  int(bps / 1000),
 			Qdisc:   "cake",
 		}
+		byParent[q.Parent] = sq
+		if !primary.Enabled {
+			primary = sq
+		}
 	}
-	return model.SQMTelemetry{}
+	return primary, byParent
 }
 
 func (s *Service) fetchServices(ctx context.Context, wanUp bool) []model.HostServiceTelemetry {

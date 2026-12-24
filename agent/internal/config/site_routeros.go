@@ -23,6 +23,7 @@ type RouterOSConfig struct {
 	InsecureSkipVerify bool               `json:"insecureSkipVerify,omitempty"`
 	CPUModel           string             `json:"cpuModel,omitempty"`
 	WANInterfaces      []string           `json:"wanInterfaces,omitempty"`
+	WANLabels          map[string]string  `json:"wanLabels,omitempty"`
 	LANInterfaces      []string           `json:"lanInterfaces,omitempty"`
 	Ports              []RouterOSPortSpec `json:"ports,omitempty"`
 	ClientSubnets      []string           `json:"clientSubnets,omitempty"`
@@ -50,6 +51,16 @@ func (s *SiteConfig) normalizeRouterOS() {
 		return out
 	}
 	rc.WANInterfaces = cleanList(rc.WANInterfaces)
+	if len(rc.WANLabels) > 0 {
+		cleaned := make(map[string]string, len(rc.WANLabels))
+		for k, v := range rc.WANLabels {
+			kk, vv := strings.TrimSpace(k), strings.TrimSpace(v)
+			if kk != "" && vv != "" {
+				cleaned[kk] = vv
+			}
+		}
+		rc.WANLabels = cleaned
+	}
 	rc.LANInterfaces = cleanList(rc.LANInterfaces)
 	rc.ClientSubnets = cleanList(rc.ClientSubnets)
 

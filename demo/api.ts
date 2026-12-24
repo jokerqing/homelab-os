@@ -438,6 +438,7 @@ const GET: Record<string, Handler> = {
   "floorplan/presence": floorplan.presence,
   "autopilot/status": autopilot,
   "nikki/rules": () => ({ ok: true, version: "demo", rules: ["DOMAIN-SUFFIX,home.example,DIRECT", "IP-CIDR,10.0.0.0/24,DIRECT,no-resolve"] }),
+  "dae/status": () => ({ ok: false, available: false }),
   "bluetooth/devices": tools.bluetooth,
   "gateway/wan-events": tools.wanEvents,
   "gateway/exposure": () => tools.exposure,

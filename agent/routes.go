@@ -29,6 +29,7 @@ func (a *Agent) registerRoutes(mux *http.ServeMux) {
 	(opsBridge{a}).registerRecovery(mux)
 	(dockerRoutes{a}).register(mux)
 	(proxyRoutes{a}).register(mux)
+	(daeRoutes{a}).register(mux)
 	(nikkiRoutes{a}).register(mux)
 	(lookupRoutes{a}).register(mux)
 	(speedRoutes{a}).register(mux)

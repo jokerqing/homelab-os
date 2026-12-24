@@ -162,6 +162,17 @@ func (a *Agent) publishTelemetryLocked() {
 		if lp := a.sub.ros.LANPorts(); len(lp) > 0 {
 			sys.HardwareIO = &model.HardwareIOTelemetry{LANPorts: lp}
 		}
+		if len(sys.WANLinks) > 0 {
+			wanRates := a.sub.ros.WANRates()
+			links := append([]model.WANLinkTelemetry(nil), sys.WANLinks...)
+			for i := range links {
+				if r, ok := wanRates[links[i].Iface]; ok {
+					rx, tx := r[0], r[1]
+					links[i].RxMbps, links[i].TxMbps = &rx, &tx
+				}
+			}
+			sys.WANLinks = links
+		}
 	} else if a.uiActive() {
 		sys.HardwareIO = a.sub.hardware.readHardwareIO(a.siteConfig())
 		if a.sub.fan != nil {

@@ -220,6 +220,15 @@ export function HardwareGlyph({
         );
 
       case "gateway":
+        if (ports && (ports.length > 6 || ports.some((p) => /^(ether|sfp)/i.test(p.id)))) {
+          return (
+            <img
+              src="/rb5009-iso.png"
+              alt="RB5009"
+              className="h-auto max-h-full w-full max-w-full object-contain drop-shadow-sm"
+            />
+          );
+        }
         return <N150Chassis size={{xs:27, sm:35, md:86, lg:132}[size]} ports={ports} />;
 
       case "ap":

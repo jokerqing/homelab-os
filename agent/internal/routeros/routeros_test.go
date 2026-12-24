@@ -85,8 +85,23 @@ func TestRouterOSServiceEndToEnd(t *testing.T) {
 	mux.HandleFunc("/rest/ip/address", func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode([]map[string]string{
 			{"address": "192.0.2.1/24", "interface": "bridge", "actual-interface": "bridge", "disabled": "false", "invalid": "false"},
-			{"address": "198.51.100.7/32", "interface": "pppoe-out1", "actual-interface": "pppoe-out1", "disabled": "false", "invalid": "false"},
+			{"address": "198.51.100.7/32", "network": "198.51.100.1", "interface": "pppoe-out1", "actual-interface": "pppoe-out1", "disabled": "false", "invalid": "false"},
+			{"address": "203.0.113.9/32", "network": "203.0.113.1", "interface": "pppoe-out2-cmcc", "actual-interface": "pppoe-out2-cmcc", "disabled": "false", "invalid": "false"},
 		})
+	})
+	mux.HandleFunc("/rest/interface/pppoe-client", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode([]map[string]string{
+			{"name": "pppoe-out1", "interface": "ether1", "running": "true", "disabled": "false"},
+			{"name": "pppoe-out2-cmcc", "interface": "ether2", "running": "true", "disabled": "false"},
+		})
+	})
+	mux.HandleFunc("/rest/ipv6/pool", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode([]map[string]string{
+			{"name": "cmcc-v6-pool", "prefix": "2001:db8:1234::/60", "actual-prefix": "2001:db8:1234::/60"},
+		})
+	})
+	mux.HandleFunc("/rest/ipv6/address", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode([]map[string]string{})
 	})
 	mux.HandleFunc("/rest/queue/tree", func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode([]map[string]string{
@@ -210,6 +225,9 @@ func TestRouterOSServiceEndToEnd(t *testing.T) {
 	}
 	if !sqm.Enabled || sqm.UpKbps != 45000 || len(svcs) == 0 {
 		t.Fatalf("unexpected sqm/services: sqm=%+v svcs=%+v", sqm, svcs)
+	}
+	if len(sys.WANLinks) != 1 || sys.WANLinks[0].ID != "WAN1" || sys.WANLinks[0].CarrierID != "telecom" {
+		t.Fatalf("unexpected wanLinks: %+v", sys.WANLinks)
 	}
 
 	// First conntrack poll establishes baseline; second yields delta bytes.

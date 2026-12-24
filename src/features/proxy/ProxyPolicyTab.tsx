@@ -31,6 +31,8 @@ import {
 import { PolicyGroupIcon } from "./PolicyGroupIcon";
 import { ProxyMobileAutopilotRow } from "./ProxyMobileAutopilotRow";
 import { latencyTextClass } from "../../lib/signalTone";
+import { DaeEngineBanner, DaeModePicker, DaeRoutingRulesTable, isDaeCore, useDaeStatus } from "./DaeControlPanel";
+import type { DaeStatusResponse } from "../../engine/api/daeApi";
 
 type NodeMap = Map<string, NetworkSnapshot["usNodes"][number]>;
 type PolicySubView = "groups" | "regions" | "rules";
@@ -260,6 +262,8 @@ interface PolicyViewSharedProps {
   selectionMap: Map<string, string>;
   switchingGroupId: string | null;
   busyAction: string | null;
+  daeStatus: DaeStatusResponse | null;
+  onReloadDae: () => Promise<void>;
   analytics24h: LiveTrafficAnalyticsResponse | null;
   analyticsLoading: boolean;
   onChangeMode: (mode: MihomoMode) => Promise<void>;
@@ -529,6 +533,8 @@ function PolicyDesktopView({
   selectionMap,
   switchingGroupId,
   busyAction,
+  daeStatus,
+  onReloadDae,
   analytics24h,
   analyticsLoading,
   onChangeMode,
@@ -554,7 +560,11 @@ function PolicyDesktopView({
           ]}
         />
 
-        <SafeModePicker mode={snap.mihomo.mode} onConfirmMode={(next) => void onChangeMode(next)} />
+        {isDaeCore(snap.mihomo.version) ? (
+          <DaeModePicker mode={snap.mihomo.mode} onConfirmMode={(next) => void onChangeMode(next)} />
+        ) : (
+          <SafeModePicker mode={snap.mihomo.mode} onConfirmMode={(next) => void onChangeMode(next)} />
+        )}
 
         <div className="flex items-center gap-1.5">
           <div className="u5-search min-w-0 flex-1">
@@ -701,9 +711,13 @@ function PolicyDesktopView({
           </div>
         </div>
 
-        <div className="rounded-[var(--u5-r-ctrl)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] px-3.5 py-1 [&>section]:!gap-2 [&>section]:!border-b-0 [&>section]:!pb-0">
-          <AutopilotCard variant="flat" />
-        </div>
+        {isDaeCore(snap.mihomo.version) ? (
+          <DaeEngineBanner status={daeStatus} onReload={onReloadDae} />
+        ) : (
+          <div className="rounded-[var(--u5-r-ctrl)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] px-3.5 py-1 [&>section]:!gap-2 [&>section]:!border-b-0 [&>section]:!pb-0">
+            <AutopilotCard variant="flat" />
+          </div>
+        )}
 
         {policySubView === "groups" && activePolicyGroup && (
           <>
@@ -749,7 +763,11 @@ function PolicyDesktopView({
         {policySubView === "regions" && (
           <PolicyRegionsGrid regionPools={regionPoolsList} selectionMap={selectionMap} nodeMap={nodeMap} />
         )}
-        {policySubView === "rules" && <PolicyRulesView snap={snap} compact={false} />}
+        {policySubView === "rules" && (
+          isDaeCore(snap.mihomo.version)
+            ? <DaeRoutingRulesTable status={daeStatus} />
+            : <PolicyRulesView snap={snap} compact={false} />
+        )}
       </main>
     </div>
   );
@@ -771,6 +789,7 @@ function PolicyMobileView({
   selectionMap,
   switchingGroupId,
   busyAction,
+  daeStatus,
   openGroups,
   setOpenGroups,
   bulkOpen,
@@ -814,7 +833,11 @@ function PolicyMobileView({
       />
 
       <div className="flex items-center gap-2">
-        <SafeModePicker mode={snap.mihomo.mode} compact onConfirmMode={(next) => void onChangeMode(next)} />
+        {isDaeCore(snap.mihomo.version) ? (
+          <DaeModePicker mode={snap.mihomo.mode} compact onConfirmMode={(next) => void onChangeMode(next)} />
+        ) : (
+          <SafeModePicker mode={snap.mihomo.mode} compact onConfirmMode={(next) => void onChangeMode(next)} />
+        )}
         {policySubView === "groups" ? (
           <div className="u5-search u5-search-raised min-w-0 flex-1">
             <Search size={13} className="shrink-0 text-[var(--u5-ink-3)]" />
@@ -992,7 +1015,11 @@ function PolicyMobileView({
       {policySubView === "regions" && (
         <PolicyRegionsGrid regionPools={regionPoolsList} selectionMap={selectionMap} nodeMap={nodeMap} />
       )}
-      {policySubView === "rules" && <PolicyRulesView snap={snap} compact />}
+      {policySubView === "rules" && (
+        isDaeCore(snap.mihomo.version)
+          ? <DaeRoutingRulesTable status={daeStatus} />
+          : <PolicyRulesView snap={snap} compact />
+      )}
     </div>
   );
 }
@@ -1022,6 +1049,8 @@ export function ProxyPolicyTab({
   onRunUpdateRules,
   onInspectFlows,
 }: ProxyPolicyTabProps) {
+  const isDae = isDaeCore(snap.mihomo.version);
+  const daeState = useDaeStatus(isDae);
   const [policySubView, setPolicySubView] = useState<PolicySubView>("groups");
   const [policyQuery, setPolicyQuery] = useState("");
   const [selectedPolicyGroupId, setSelectedPolicyGroupId] = useState("");
@@ -1108,6 +1137,8 @@ export function ProxyPolicyTab({
     selectionMap,
     switchingGroupId,
     busyAction,
+    daeStatus: daeState.status,
+    onReloadDae: daeState.reload,
     analytics24h: analytics24h.data,
     analyticsLoading: analytics24h.loading,
     onChangeMode,

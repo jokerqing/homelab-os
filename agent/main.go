@@ -195,9 +195,18 @@ func main() {
 	flag.StringVar(&cfg.StaticDir, "static", defaultStaticDir(dataDefault), "Static frontend dist directory")
 	flag.StringVar(&cfg.DataDir, "data", dataDefault, "Persistent data directory")
 	flag.StringVar(&cfg.DockerSocket, "docker-sock", "/var/run/docker.sock", "Docker unix socket path")
+	var mihomoSecretFile string
 	flag.StringVar(&cfg.MihomoURL, "mihomo-url", "http://127.0.0.1:9090", "Mihomo external controller URL")
 	flag.StringVar(&cfg.MihomoSecret, "mihomo-secret", os.Getenv("MIHOMO_SECRET"), "Mihomo external controller secret")
+	flag.StringVar(&mihomoSecretFile, "mihomo-secret-file", strings.TrimSpace(os.Getenv("HOMELAB_MIHOMO_SECRET_FILE")), "Optional file containing proxy controller bearer token")
 	flag.Parse()
+	if mihomoSecretFile != "" && cfg.MihomoSecret == "" {
+		if b, err := os.ReadFile(mihomoSecretFile); err != nil {
+			log.Fatalf("read mihomo-secret-file %s: %v", mihomoSecretFile, err)
+		} else {
+			cfg.MihomoSecret = strings.TrimSpace(string(b))
+		}
+	}
 
 	if err := prepareRouter(cfg); err != nil {
 		log.Fatalf("router resource protection: %v", err)

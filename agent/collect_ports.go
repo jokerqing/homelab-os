@@ -119,7 +119,28 @@ func (a *Agent) samplePortsNow() {
 				rxValid: true,
 				txValid: true,
 			}
+			perWANRates := make(map[string][2]float64, len(snap.PerWAN))
+			for wn, counters := range snap.PerWAN {
+				key := "__ros_wan__:" + wn
+				if prev, ok := a.rates.prevPortSamples[key]; ok {
+					dt := snap.SampleAt.Sub(prev.ts).Seconds()
+					if dt > 0.2 && dt <= 6 && prev.rxValid && prev.txValid && counters[0] >= prev.rxB && counters[1] >= prev.txB {
+						rxM := round3(float64(counters[0]-prev.rxB) * 8.0 / 1e6 / dt)
+						txM := round3(float64(counters[1]-prev.txB) * 8.0 / 1e6 / dt)
+						perWANRates[wn] = [2]float64{rxM, txM}
+					}
+				}
+				a.rates.prevPortSamples[key] = prevPortState{
+					ts:      snap.SampleAt,
+					rxB:     counters[0],
+					txB:     counters[1],
+					rxValid: true,
+					txValid: true,
+				}
+			}
 			a.rates.mu.Unlock()
+			a.sub.ros.RecordWANRates(perWANRates)
+			return
 		}
 		return
 	}
@@ -135,7 +156,7 @@ func applyPortReads(a *Agent, reads []rawPortRead, present map[string]bool, now 
 	a.rates.mu.Lock()
 	// Drop stale baselines for interfaces that temporarily vanished so reappearance re-baselines cleanly
 	for k := range a.rates.prevPortSamples {
-		if k == "__ros_wan__" {
+		if k == "__ros_wan__" || strings.HasPrefix(k, "__ros_wan__:") {
 			continue
 		}
 		if !present[k] {

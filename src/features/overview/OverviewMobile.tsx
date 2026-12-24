@@ -23,6 +23,7 @@ import {
   fmtUptimeZh,
 } from "../../components/v5/UniFiPrimitives";
 import { FreshnessBadge, IspHealthBar, type OverviewChartSeries } from "./OverviewWanSection";
+import { OverviewDualWanSummary } from "./OverviewDualWanCards";
 import { MobileActiveClientsSection, type SignalDot } from "./OverviewClientsSection";
 
 export interface OverviewMobileProps {
@@ -197,15 +198,21 @@ export function OverviewMobile({
       <section className="u5-m-card flex flex-col gap-3 p-4">
         <div className="flex items-center justify-between gap-2">
           <span className="text-[length:var(--u5-fs-lg)] font-semibold text-[var(--u5-ink)]">{tr("ISP 健康")}</span>
-          <span className="u5-mono shrink-0 text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">{snap.router.wanIp || "—"}</span>
+          {(snap.router.wanLinks?.length ?? 0) < 2 && (
+            <span className="u5-mono shrink-0 text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">{snap.router.wanIp || "—"}</span>
+          )}
         </div>
 
-        <div className="flex items-center gap-2">
-          <IspCarrierLogo carrierId={snap.router.ispCarrierId} size={18} />
-          <span className="truncate text-[length:var(--u5-fs-base)] font-medium text-[var(--u5-ink)]">
-            {snap.router.ispDisplay || snap.router.ispName}
-          </span>
-        </div>
+        {(snap.router.wanLinks?.length ?? 0) >= 2 ? (
+          <OverviewDualWanSummary links={snap.router.wanLinks!} />
+        ) : (
+          <div className="flex items-center gap-2">
+            <IspCarrierLogo carrierId={snap.router.ispCarrierId} size={18} />
+            <span className="truncate text-[length:var(--u5-fs-base)] font-medium text-[var(--u5-ink)]">
+              {snap.router.ispDisplay || snap.router.ispName}
+            </span>
+          </div>
+        )}
 
         <IspHealthBar timeline={snap.ispTimeline} emptyTone="ok" />
 
