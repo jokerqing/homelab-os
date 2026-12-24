@@ -127,11 +127,6 @@ export function DaeEngineBanner({
     );
   }
 
-  const probeEntries = [
-    ...Object.entries(status.quality?.e2eProbes ?? {}),
-    ...Object.entries(status.quality?.tcpProbes ?? {}),
-  ];
-
   const actions: Array<{ id: DaeActionName; label: string }> = [
     { id: "reload", label: tr("热重载") },
     { id: "validate", label: tr("校验配置") },
@@ -200,26 +195,6 @@ export function DaeEngineBanner({
           </div>
         </div>
       </div>
-
-      {probeEntries.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          {probeEntries.map(([k, v]) => {
-            const ms = typeof v.ttfb_ms === "number" ? v.ttfb_ms : v.rtt_ms;
-            return (
-              <span
-                key={k}
-                className={`u5-badge u5-mono ${
-                  v.ok
-                    ? "bg-[var(--u5-ok-soft)] text-[var(--u5-ok)]"
-                    : "bg-[var(--u5-bad-soft)] text-[var(--u5-bad)]"
-                }`}
-              >
-                {k} {typeof ms === "number" && ms >= 0 ? `${Math.round(ms)}ms` : v.ok ? "OK" : "ERR"}
-              </span>
-            );
-          })}
-        </div>
-      )}
 
       <div className="flex flex-wrap items-center gap-2">
         {actions.map((act) => (

@@ -115,8 +115,28 @@ test("coreNodesForOverview excludes subscription nodes and prioritizes self-host
   assert.equal(isSelfHostedNode(nodes[1]), true);
   assert.equal(proxyOptionPriority(nodes[0].name, nodes[0]), 3);
   assert.equal(proxyOptionPriority(nodes[1].name, nodes[1]), 0);
-  const { requestPolicyGroupFocus, consumePolicyGroupFocus } = await vite.ssrLoadModule("/src/features/proxy/ProxyHelpers.ts");
+  const { requestPolicyGroupFocus, consumePolicyGroupFocus, sortPolicyGroupsByLatencyDesc } = await vite.ssrLoadModule("/src/features/proxy/ProxyHelpers.ts");
   requestPolicyGroupFocus("us-o");
   assert.equal(consumePolicyGroupFocus(), "us-o");
   assert.equal(consumePolicyGroupFocus(), "");
+  const grpList = [
+    { id: "hk-o", name: "hk-o", icon: "globe", selected: "hko_cnix", options: ["hko_cnix"], mode: "select" },
+    { id: "jp", name: "jp", icon: "globe", selected: "jp_natvps", options: ["jp_natvps"], mode: "select" },
+    { id: "direct", name: "direct", icon: "globe", selected: "DIRECT", options: ["DIRECT"], mode: "select" },
+    { id: "dead", name: "dead", icon: "globe", selected: "dead_node", options: ["dead_node"], mode: "select" },
+    { id: "cf", name: "CF", icon: "globe", selected: "dr_cdn", options: ["dr_cdn"], mode: "select" },
+    { id: "tw", name: "tw", icon: "globe", selected: "tw_cnix", options: ["tw_cnix"], mode: "select" },
+  ];
+  const selMap = new Map(grpList.map((g) => [g.name, g.selected]));
+  const nMap = new Map([
+    ["hko_cnix", { latencyMs: 37, status: "healthy" }],
+    ["jp_natvps", { latencyMs: 233, status: "healthy" }],
+    ["dr_cdn", { latencyMs: 193, status: "healthy" }],
+    ["tw_cnix", { latencyMs: 55, status: "healthy" }],
+    ["dead_node", { latencyMs: undefined, status: "tripped" }],
+  ]);
+  assert.deepEqual(
+    sortPolicyGroupsByLatencyDesc(grpList, selMap, nMap).map((g) => g.id),
+    ["dead", "jp", "cf", "tw", "hk-o", "direct"],
+  );
 });

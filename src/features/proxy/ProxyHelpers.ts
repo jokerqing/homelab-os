@@ -1,4 +1,5 @@
 import { tr } from "../../i18n/index.ts";
+import { selectionPath } from "../../engine/monitor";
 import { nodeProvider } from "../../engine/siteHints";
 import type { LiveFlow, NetworkSnapshot, ProxyGroup, RegionPool } from "../../types/network";
 import type { LiveTrafficAnalyticsResponse, TrafficAnalyticsWindow } from "../../engine/liveAdapter";
@@ -201,4 +202,23 @@ export function coreNodesForOverview(nodes: NetworkSnapshot["usNodes"]) {
       return a.name.localeCompare(b.name, "zh-CN");
     })
     .slice(0, hasExplicitSelf ? 12 : 6);
+}
+
+export function sortPolicyGroupsByLatencyDesc(
+  groups: ProxyGroup[],
+  selectionMap: Map<string, string>,
+  nodeMap: Map<string, NetworkSnapshot["usNodes"][number]>,
+): ProxyGroup[] {
+  const score = (g: ProxyGroup): number => {
+    const leaf = selectionPath(g.selected, selectionMap).at(-1) ?? g.selected;
+    const node = nodeMap.get(leaf);
+    if (node?.status === "tripped") return Number.POSITIVE_INFINITY;
+    if (typeof node?.latencyMs === "number" && node.latencyMs > 0) return node.latencyMs;
+    if (isDirectTarget(leaf)) return -2;
+    return -1;
+  };
+  return groups
+    .map((group, index) => ({ group, index, score: score(group) }))
+    .sort((a, b) => (b.score !== a.score ? b.score - a.score : a.index - b.index))
+    .map((item) => item.group);
 }

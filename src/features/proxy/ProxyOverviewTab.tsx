@@ -39,6 +39,7 @@ import {
   formatPeakMbpsLabel,
   isDirectTarget,
   requestPolicyGroupFocus,
+  sortPolicyGroupsByLatencyDesc,
   windowTotals,
   type ProxySubTab,
 } from "./ProxyHelpers";
@@ -763,15 +764,15 @@ export function ProxyOverviewTab({
   const protocolBreakdown = useMemo(() => computeProtocolBreakdown(snap.flows), [snap.flows]);
   const proxyDownSeries = useMemo(() => snap.mihomo.proxyRates.map((r) => (r.down * 8) / 1e6), [snap.mihomo.proxyRates]);
   const proxyUpSeries = useMemo(() => snap.mihomo.proxyRates.map((r) => (r.up * 8) / 1e6), [snap.mihomo.proxyRates]);
-  const overviewGroups = useMemo(() => {
-    const primary = snap.proxyGroups.filter((g) => !isInternalOrAutoGroup(g));
-    return primary.length > 0 ? primary : snap.proxyGroups;
-  }, [snap.proxyGroups]);
   const selectionMap = useMemo(
     () => new Map(snap.proxyGroups.map((g) => [g.name, g.selected])),
     [snap.proxyGroups],
   );
   const nodeMap = useMemo(() => new Map(snap.usNodes.map((n) => [n.name, n])), [snap.usNodes]);
+  const overviewGroups = useMemo(() => {
+    const primary = snap.proxyGroups.filter((g) => !isInternalOrAutoGroup(g));
+    return sortPolicyGroupsByLatencyDesc(primary.length > 0 ? primary : snap.proxyGroups, selectionMap, nodeMap);
+  }, [snap.proxyGroups, selectionMap, nodeMap]);
   const liveSpanLabel = rateSpanLabel(snap.mihomo.proxyRates) || tr("近 40 分钟");
   const chartStartClock = useMemo(
     () => formatChartStartClock(snap.mihomo.proxyRates, snap.sampledAt),
