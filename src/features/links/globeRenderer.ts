@@ -45,7 +45,7 @@ export function stepGlobeCamera(
   vel: { lon: number; lat: number },
   targetCam: GlobeCamera | null,
   targetZoom: number,
-  opts: { dt: number; now: number; dragging: boolean; autoRotate: boolean; selected: boolean; reduceMotion: boolean; lastInteract: number; autoRamp: number },
+  opts: { dt: number; now: number; dragging: boolean; autoRotate: boolean; selected: boolean; lastInteract: number; autoRamp: number },
 ): { targetCam: GlobeCamera | null; targetZoom: number; autoRamp: number } {
   let nextTarget = targetCam;
   let nextZoom = targetZoom;
@@ -70,17 +70,17 @@ export function stepGlobeCamera(
   if (!opts.dragging) {
     if (Math.abs(vel.lon) > 0.05 || Math.abs(vel.lat) > 0.05) {
       cam.lon = wrapLon(cam.lon + vel.lon * opts.dt);
-      cam.lat = Math.max(-78, Math.min(78, cam.lat + vel.lat * opts.dt));
-      const decay = Math.exp(-5.2 * opts.dt);
+      cam.lat = Math.max(-75, Math.min(75, cam.lat + vel.lat * opts.dt));
+      const decay = Math.pow(0.04, opts.dt);
       vel.lon *= decay;
       vel.lat *= decay;
     } else {
       vel.lon = 0;
       vel.lat = 0;
     }
-    if (opts.autoRotate && !opts.selected && !opts.reduceMotion && opts.now - opts.lastInteract > 1400) {
-      nextRamp = Math.min(1, nextRamp + opts.dt * 1.4);
-      cam.lon = wrapLon(cam.lon + 7.5 * nextRamp * opts.dt);
+    if (opts.autoRotate && !opts.selected && opts.now - opts.lastInteract > 1200) {
+      nextRamp = Math.min(1, nextRamp + opts.dt * 1.6);
+      cam.lon = wrapLon(cam.lon + 8.0 * nextRamp * opts.dt);
     } else {
       nextRamp = 0;
     }
@@ -141,7 +141,6 @@ export interface DrawGlobeParams {
   visibleIds: Set<string>;
   tracedEdgeIds: Set<string>;
   tPulse: number;
-  reduceMotion: boolean;
   cityLeaders?: CityLeader[];
 }
 
@@ -379,7 +378,6 @@ export function drawGlobeFrame({
   visibleIds,
   tracedEdgeIds,
   tPulse,
-  reduceMotion,
   cityLeaders,
 }: DrawGlobeParams): { cx: number; cy: number; radius: number } {
   const cx = w * 0.5;
@@ -494,7 +492,7 @@ export function drawGlobeFrame({
     else ctx.setLineDash([]);
     ctx.stroke();
 
-    if (!dim && !reduceMotion) {
+    if (!dim) {
       const count = verts.length / 3;
       const idx = Math.floor(((tPulse + (link.id.charCodeAt(0) % 7) * 0.13) % 1) * (count - 1)) * 3;
       const vx = verts[idx];
@@ -530,6 +528,13 @@ export function drawGlobeFrame({
       ctx.beginPath();
       ctx.arc(c.ax, c.ay, 3, 0, Math.PI * 2);
       ctx.fill();
+      if (c.online) {
+        const frac = (tPulse * 2.2 + i * 0.19) % 1;
+        ctx.strokeStyle = `rgba(52, 211, 153, ${((1 - frac) * 0.42 * c.alpha).toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(c.ax, c.ay, 3.5 + frac * 6.5, 0, Math.PI * 2);
+        ctx.stroke();
+      }
     }
   }
 

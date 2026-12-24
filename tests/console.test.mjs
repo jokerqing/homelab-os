@@ -1,8 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { createElement } from "react";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
+import { Window } from "happy-dom";
 import { createServer } from "vite";
 import { createLiveBaseSnapshot, mergeLiveTelemetry } from "../src/engine/liveAdapter.ts";
 
@@ -244,4 +246,153 @@ test("link topology globe math, matrix, probe, and left-rail entry render cleanl
   assert.match(probeHtml, /分段诊断/);
   assert.match(probeHtml, /路由追踪/);
   assert.match(probeHtml, /代理端到端/);
+});
+
+test("link topology globe rotates and drags smoothly even when OS prefers-reduced-motion is enabled", async (t) => {
+  const prevGlobals = {
+    window: globalThis.window,
+    document: globalThis.document,
+    HTMLElement: globalThis.HTMLElement,
+    Node: globalThis.Node,
+    Event: globalThis.Event,
+    MouseEvent: globalThis.MouseEvent,
+    PointerEvent: globalThis.PointerEvent,
+    ResizeObserver: globalThis.ResizeObserver,
+    requestAnimationFrame: globalThis.requestAnimationFrame,
+    cancelAnimationFrame: globalThis.cancelAnimationFrame,
+    IS_REACT_ACT_ENVIRONMENT: globalThis.IS_REACT_ACT_ENVIRONMENT,
+  };
+  const win = new Window({ url: "http://192.0.2.1/" });
+  const rafQueue = new Map();
+  let nextRaf = 1;
+  const scheduleRaf = (cb) => {
+    const id = nextRaf++;
+    rafQueue.set(id, cb);
+    return id;
+  };
+  const cancelRaf = (id) => {
+    rafQueue.delete(id);
+  };
+  const flushRaf = (ts) => {
+    const batch = [...rafQueue.values()];
+    rafQueue.clear();
+    for (const cb of batch) cb(ts);
+  };
+  win.matchMedia = (q) => ({
+    matches: q.includes("prefers-reduced-motion"),
+    media: q,
+    onchange: null,
+    addListener() {},
+    removeListener() {},
+    addEventListener() {},
+    removeEventListener() {},
+    dispatchEvent: () => false,
+  });
+  win.requestAnimationFrame = scheduleRaf;
+  win.cancelAnimationFrame = cancelRaf;
+  const noop = () => {};
+  const grad = { addColorStop: noop };
+  const fakeCtx = {
+    save: noop, restore: noop, scale: noop, fillRect: noop, beginPath: noop, closePath: noop,
+    moveTo: noop, lineTo: noop, arc: noop, fill: noop, stroke: noop, setLineDash: noop,
+    drawImage: noop, createRadialGradient: () => grad,
+    fillStyle: "", strokeStyle: "", lineWidth: 1,
+  };
+  const origGetContext = win.HTMLCanvasElement.prototype.getContext;
+  win.HTMLCanvasElement.prototype.getContext = function () { return fakeCtx; };
+  Object.defineProperty(win.HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 1200 });
+  Object.defineProperty(win.HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 800 });
+
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  globalThis.window = win;
+  globalThis.document = win.document;
+  globalThis.HTMLElement = win.HTMLElement;
+  globalThis.Node = win.Node;
+  globalThis.Event = win.Event;
+  globalThis.MouseEvent = win.MouseEvent;
+  globalThis.PointerEvent = win.PointerEvent ?? win.MouseEvent;
+  globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  globalThis.requestAnimationFrame = scheduleRaf;
+  globalThis.cancelAnimationFrame = cancelRaf;
+
+  const vite = await createServer({
+    configFile: false, appType: "custom", optimizeDeps: { noDiscovery: true }, esbuild: { jsx: "automatic" },
+    server: { middlewareMode: true, watch: null, hmr: false, ws: false },
+  });
+  const container = win.document.createElement("div");
+  win.document.body.appendChild(container);
+  const root = createRoot(container);
+  t.after(async () => {
+    await act(async () => { root.unmount(); });
+    win.HTMLCanvasElement.prototype.getContext = origGetContext;
+    await vite.close();
+    for (const [k, v] of Object.entries(prevGlobals)) {
+      if (v === undefined) delete globalThis[k];
+      else globalThis[k] = v;
+    }
+  });
+
+  const { LinkTopologyV5 } = await vite.ssrLoadModule("/src/components/v5/LinkTopologyV5.tsx");
+  const { demoLinkTopology } = await vite.ssrLoadModule("/demo/linkTopology.ts");
+
+  await act(async () => {
+    root.render(createElement(LinkTopologyV5, {
+      subTab: "globe",
+      onSubTabChange: () => {},
+      initialData: demoLinkTopology(),
+    }));
+  });
+
+  assert.ok(rafQueue.size > 0, "globe must schedule rAF even when prefers-reduced-motion: reduce");
+  flushRaf(16);
+  assert.ok(rafQueue.size > 0, "globe must keep scheduling rAF frames when prefers-reduced-motion: reduce");
+  flushRaf(2000);
+
+  const readPillX = () => {
+    for (const btn of container.querySelectorAll("button")) {
+      const m = btn.style.transform.match(/translate3d\((-?\d+(?:\.\d+)?)px/);
+      const op = Number(btn.style.opacity || "0");
+      if (m && op > 0.3) return { text: btn.textContent, x: Number(m[1]), btn };
+    }
+    return null;
+  };
+  const before = readPillX();
+  assert.ok(before, "expected at least one visible city pill after initial frames");
+
+  const wrap = container.querySelector("[aria-label='全球骨干链路地球视图']").parentElement;
+  const origPerfNow = performance.now.bind(performance);
+  let fakeNow = 2000;
+  performance.now = () => fakeNow;
+  t.after(() => { performance.now = origPerfNow; });
+
+  const fire = (type, clientX, clientY) => {
+    const Ev = win.PointerEvent ?? win.MouseEvent;
+    const ev = new Ev(type, { bubbles: true, cancelable: true, clientX, clientY, button: 0, pointerId: 1, pointerType: "mouse" });
+    if (ev.pointerId === undefined) Object.defineProperty(ev, "pointerId", { value: 1 });
+    if (ev.pointerType === undefined) Object.defineProperty(ev, "pointerType", { value: "mouse" });
+    wrap.dispatchEvent(ev);
+  };
+  await act(async () => {
+    fire("pointerdown", 600, 400);
+    fakeNow = 2016;
+    fire("pointermove", 720, 400);
+    fakeNow = 2032;
+    fire("pointermove", 840, 400);
+    fire("pointerup", 840, 400);
+  });
+  flushRaf(2032);
+  const readSame = (label) => {
+    for (const btn of container.querySelectorAll("button")) {
+      if (btn.textContent !== label) continue;
+      const m = btn.style.transform.match(/translate3d\((-?\d+(?:\.\d+)?)px/);
+      const op = Number(btn.style.opacity || "0");
+      if (m && op > 0.2) return Number(m[1]);
+    }
+    return null;
+  };
+  const afterDragX = readSame(before.text);
+  assert.ok(afterDragX !== null && afterDragX - before.x > 40, `expected city pill ${before.text} to move >40px right on drag (before=${before.x}, after=${afterDragX})`);
+  flushRaf(2064);
+  const afterInertiaX = readSame(before.text);
+  assert.ok(afterInertiaX !== null && afterInertiaX - afterDragX > 2, `expected inertia glide after pointerup (drag=${afterDragX}, inertia=${afterInertiaX})`);
 });
