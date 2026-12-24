@@ -435,6 +435,12 @@ func buildClientsAndIPv4Maps(
 			c.SSID = "有线直连 (ETH)"
 		}
 		if apNode, ok := a.siteConfig().APByMAC(mac); ok {
+			if c.Alias == "" && apNode.Name != "" {
+				c.Alias = apNode.Name
+			}
+			if c.Model == "" && apNode.Model != "" {
+				c.Model = apNode.Model
+			}
 			if apNode.UplinkNode != "" {
 				c.UplinkNode = apNode.UplinkNode
 			}

@@ -24,6 +24,7 @@ import {
 } from "../../features/speed/useSpeedTestRunner";
 import { SpeedHeroSection, SpeedProcessCurve } from "../../features/speed/SpeedHeroSection";
 import { SpeedHistorySection } from "../../features/speed/SpeedHistorySection";
+import { isDaeCore } from "../../features/proxy/DaeControlPanel";
 
 export {
   SpeedProcessCurve,
@@ -36,7 +37,9 @@ export {
 
 const selectSpeedSlice = (s: TelemetryState) => ({
   wanOnline: s.snap.wanOnline,
+  wanLinks: s.snap.router.wanLinks,
   proxyGroups: s.snap.proxyGroups,
+  mihomoVersion: s.snap.mihomo.version,
   usNodes: s.snap.usNodes,
   ispDisplay: s.snap.router.ispDisplay,
   ispName: s.snap.router.ispName,
@@ -55,7 +58,9 @@ interface SpeedV5Props {
 
 export function SpeedV5({ snap, mode, modePicker, onRunningChange }: SpeedV5Props) {
   const storeSlice = useTelemetrySlice(selectSpeedSlice, shallowEqual);
+  const wanLinks = snap ? snap.router.wanLinks : storeSlice.wanLinks;
   const proxyGroups = snap ? snap.proxyGroups : storeSlice.proxyGroups;
+  const daeActive = isDaeCore(snap ? snap.mihomo.version : storeSlice.mihomoVersion);
   const ispDisplay = snap ? snap.router.ispDisplay : storeSlice.ispDisplay;
   const ispName = snap ? snap.router.ispName : storeSlice.ispName;
   const wanIp = snap ? snap.router.wanIp : storeSlice.wanIp;
@@ -100,7 +105,8 @@ export function SpeedV5({ snap, mode, modePicker, onRunningChange }: SpeedV5Prop
     };
   }, [mode, snap, proxyGroups.length]);
 
-  const runner = useSpeedTestRunner({ mode, proxyGroups, onRunningChange });
+  const runner = useSpeedTestRunner({ mode, proxyGroups, wanLinks, onRunningChange });
+  const activeWan = wanLinks?.find((w) => w.id === runner.selectedWanId) ?? wanLinks?.[0];
   const { running } = runner;
   useDeferPageUpdate(running);
 
@@ -123,8 +129,8 @@ export function SpeedV5({ snap, mode, modePicker, onRunningChange }: SpeedV5Prop
       ? {
           icon: <Globe size={17} variant="outline" />,
           label: tr("运营商"),
-          title: ispDisplay || ispName || tr("公网宽带"),
-          subtitle: wanIp || publicState || "PPPoE",
+          title: activeWan ? `${activeWan.id} ${activeWan.label}` : ispDisplay || ispName || tr("公网宽带"),
+          subtitle: activeWan ? `${activeWan.ipv4 || activeWan.iface} (${tr("直连")})` : wanIp || publicState || "PPPoE",
         }
       : mode === "lan"
         ? {
@@ -136,7 +142,7 @@ export function SpeedV5({ snap, mode, modePicker, onRunningChange }: SpeedV5Prop
         : {
             icon: <Globe size={17} variant="outline" />,
             label: tr("代理链路"),
-            title: tr("Mihomo 代理"),
+            title: daeActive ? tr("DAE 透明代理") : tr("Mihomo 代理"),
             subtitle: runner.proxyNodes.length > 0 ? tr("{0} 个可用节点", runner.proxyNodes.length) : tr("代理分流"),
           };
 
@@ -197,6 +203,9 @@ export function SpeedV5({ snap, mode, modePicker, onRunningChange }: SpeedV5Prop
           proxyNodeTree={runner.proxyNodeTree}
           selectedProxyNode={runner.selectedProxyNode}
           onSelectProxyNode={runner.setSelectedProxyNode}
+          wanLinks={wanLinks}
+          selectedWanId={runner.selectedWanId}
+          onSelectWanId={runner.setSelectedWanId}
           onStart={runner.startTest}
           onStop={() => runner.stopTest(false)}
           onReset={runner.resetMeasurements}

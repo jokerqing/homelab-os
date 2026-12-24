@@ -1,7 +1,7 @@
 import { tr } from "../../i18n/index.ts";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { httpEventSource, httpRaw, type HttpEventSourceHandle } from "../../lib/http";
-import type { ProxyGroup } from "../../types/network";
+import type { ProxyGroup, WanLinkInfo } from "../../types/network";
 import {
   addSpeedHistory,
   fetchSpeedHistory,
@@ -83,8 +83,9 @@ interface StreamCallbacks {
   reloadHistory: () => Promise<void>;
 }
 
-function openWanSpeedStream(cb: StreamCallbacks) {
+function openWanSpeedStream(cb: StreamCallbacks, wanId = "") {
   let handle: HttpEventSourceHandle | null = null;
+  const wanParam = wanId ? `wan=${encodeURIComponent(wanId)}&` : "";
   handle = httpEventSource<{
     phase: string;
     mbps?: number;
@@ -92,7 +93,7 @@ function openWanSpeedStream(cb: StreamCallbacks) {
     message?: string;
     error?: string;
     result?: { downMbps: number; upMbps: number; latencyMs: number; jitterMs: number; server?: string };
-  }>(`/api/v1/speedtest/stream?t=${Date.now()}`, {
+  }>(`/api/v1/speedtest/stream?${wanParam}t=${Date.now()}`, {
     idleTimeoutMs: 30_000,
     onMessage: (msg) => {
       if (cb.streamRef.current !== handle) return;
@@ -423,10 +424,12 @@ async function executeLanSpeedTest(
 export function useSpeedTestRunner({
   mode,
   proxyGroups,
+  wanLinks,
   onRunningChange,
 }: {
   mode: SpeedMode;
   proxyGroups: ProxyGroup[];
+  wanLinks?: WanLinkInfo[];
   onRunningChange?: (running: boolean) => void;
 }) {
   const [runState, setRunState] = useState<RunState>({ stage: "idle", running: false, phaseText: "", errorMsg: null });
@@ -437,6 +440,7 @@ export function useSpeedTestRunner({
     error: false,
   });
   const [selectedProxyNode, setSelectedProxyNode] = useState("");
+  const [selectedWanId, setSelectedWanId] = useState("");
 
   const historyRequest = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
@@ -444,6 +448,14 @@ export function useSpeedTestRunner({
 
   useEffect(() => { onRunningChange?.(runState.running); }, [runState.running, onRunningChange]);
   useEffect(() => () => { onRunningChange?.(false); }, [onRunningChange]);
+
+  useEffect(() => {
+    if (!wanLinks || wanLinks.length === 0) return;
+    if (!selectedWanId || !wanLinks.some((w) => w.id === selectedWanId)) {
+      const firstOnline = wanLinks.find((w) => w.online) ?? wanLinks[0];
+      setSelectedWanId(firstOnline.id);
+    }
+  }, [wanLinks, selectedWanId]);
 
   const proxyNodeTree = useMemo(() => buildProxyNodeTree(proxyGroups), [proxyGroups]);
   const proxyNodes = useMemo(() => {
@@ -499,7 +511,7 @@ export function useSpeedTestRunner({
       stopTest(true);
       setLive(EMPTY_LIVE);
       setRunState({ running: true, stage: "ping", errorMsg: null, phaseText: tr("连接公网测速节点…") });
-      openWanSpeedStream(cb);
+      openWanSpeedStream(cb, selectedWanId);
     } else if (mode === "proxy") {
       const target = selectedProxyNode || proxyNodes[0];
       if (!target) {
@@ -518,7 +530,7 @@ export function useSpeedTestRunner({
       setRunState({ running: true, stage: "ping", errorMsg: null, phaseText: tr("探测内网延迟…") });
       void executeLanSpeedTest(ctrl, abortRef, setLive, setRunState, reloadHistory);
     }
-  }, [mode, selectedProxyNode, proxyNodes, stopTest, reloadHistory]);
+  }, [mode, selectedProxyNode, selectedWanId, proxyNodes, stopTest, reloadHistory]);
 
   return {
     stage: runState.stage,
@@ -539,6 +551,8 @@ export function useSpeedTestRunner({
     proxyNodes,
     selectedProxyNode,
     setSelectedProxyNode,
+    selectedWanId,
+    setSelectedWanId,
     startTest,
     stopTest,
     resetMeasurements,

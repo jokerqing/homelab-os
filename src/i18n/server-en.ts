@@ -856,4 +856,7 @@ export const SERVER_EN: Record<string, string> = {
   "DAE 执行操作失败: {0}": "DAE action failed: {0}",
   "DAE 操作执行失败": "DAE action failed",
   "DAE 执行操作: {0}": "DAE action: {0}",
+  "代理测速地址无效，已中止测速防止误走直连": "Invalid proxy speedtest address; aborted to avoid testing direct",
+  "未配置 DAE 测速分组，无法路由测速": "No DAE speedtest group is configured",
+  "切换 DAE 测速节点失败，请稍后重试": "Could not switch the DAE speedtest node; retry shortly",
 };

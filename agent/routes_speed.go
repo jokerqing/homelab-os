@@ -111,7 +111,16 @@ func (h speedRoutes) handleWANSpeedtest(w http.ResponseWriter, r *http.Request) 
 		writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
 		return
 	}
-	res, _, err := (gatewayBridge{a}).runWAN(r.Context(), nil)
+	wanID := strings.TrimSpace(r.URL.Query().Get("wan"))
+	if wanID == "" && r.ContentLength > 0 {
+		var body struct {
+			WAN string `json:"wan"`
+		}
+		if err := decodeJSONBody(w, r, &body, 1024); err == nil {
+			wanID = strings.TrimSpace(body.WAN)
+		}
+	}
+	res, _, err := (gatewayBridge{a}).runWANWithEgress(r.Context(), wanID, nil)
 	if err != nil {
 		log.Printf("speed: wan speedtest failed: %v", err)
 		code, msg := httpx.CodeServiceUnavailable, "外网测速未完成，请稍后重试"
@@ -161,36 +170,33 @@ func (h speedRoutes) handleProxySpeedtest(w http.ResponseWriter, r *http.Request
 
 	var downRes proxyDownResult
 	var upBytes int64
-	inSpeedGroup := speedTarget != ""
-	if inSpeedGroup {
-		if restore, switched := sh.switchSpeedtestGroup(speedGroup, speedTarget, prevSel); switched {
-			defer restore()
-			proxyURL, proxyErr := readNikkiMixedProxyURL()
-			if proxyErr != nil || proxyURL == nil {
-				writeJSONStatus(w, http.StatusBadGateway, map[string]any{"ok": false, "error": "无法解析本地 Nikki 代理地址，已中止测速防止误走直连"})
-				return
-			}
-			runRes, runErr := (gatewayBridge{a}).runProxy(r.Context(), gw.ProxyWorkerConfig{
-				ProxyURL:   proxyURL.String(),
-				Streams:    6,
-				SourcePref: "cachefly",
-				SkipMeta:   true,
-				SkipUpload: true,
-			}, nil)
-			if r.Context().Err() != nil {
-				return
-			}
-			if runErr != nil {
-				log.Printf("speed: proxy speedtest failed: %v", runErr)
-				code, msg := httpx.CodeServiceUnavailable, "代理测速未完成，请稍后重试"
-				if errors.Is(runErr, gw.ErrProxySpeedBusy) {
-					code, msg = httpx.CodeBusy, gw.ErrProxySpeedBusy.Error()
-				}
-				writeJSONStatus(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "code": code, "error": msg})
-				return
-			}
-			downRes, upBytes = runRes.Down, runRes.Up.TotalBytes
+	proxyURL, restore, inSpeedGroup, proxyErrMsg := sh.prepareProxySpeedEndpoint(r.Context(), target, resolvedLeaf, speedGroup, speedTarget, prevSel)
+	if proxyErrMsg != "" {
+		writeJSONStatus(w, http.StatusBadGateway, map[string]any{"ok": false, "error": proxyErrMsg})
+		return
+	}
+	if inSpeedGroup && proxyURL != nil {
+		defer restore()
+		runRes, runErr := (gatewayBridge{a}).runProxy(r.Context(), gw.ProxyWorkerConfig{
+			ProxyURL:   proxyURL.String(),
+			Streams:    6,
+			SourcePref: "cachefly",
+			SkipMeta:   true,
+			SkipUpload: true,
+		}, nil)
+		if r.Context().Err() != nil {
+			return
 		}
+		if runErr != nil {
+			log.Printf("speed: proxy speedtest failed: %v", runErr)
+			code, msg := httpx.CodeServiceUnavailable, "代理测速未完成，请稍后重试"
+			if errors.Is(runErr, gw.ErrProxySpeedBusy) {
+				code, msg = httpx.CodeBusy, gw.ErrProxySpeedBusy.Error()
+			}
+			writeJSONStatus(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "code": code, "error": msg})
+			return
+		}
+		downRes, upBytes = runRes.Down, runRes.Up.TotalBytes
 	}
 
 	label := target

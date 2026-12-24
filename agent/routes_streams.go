@@ -75,7 +75,17 @@ func (h streamsRoutes) handleSpeedtestStream(w http.ResponseWriter, r *http.Requ
 		flusher.Flush()
 	}
 
-	sendSSE(map[string]any{"phase": "ping", "message": "正在连接" + a.siteConfig().SpeedNodeDisplayLabel() + "..."})
+	wanID := strings.TrimSpace(r.URL.Query().Get("wan"))
+	wanSite := a.siteConfig().SpeedTest.ResolveWANEgress(wanID)
+	pingTarget := a.siteConfig().SpeedNodeDisplayLabel()
+	if wanSite.ActiveWANLabel != "" {
+		if wanSite.ActiveWANID != "" {
+			pingTarget = wanSite.ActiveWANID + " " + wanSite.ActiveWANLabel
+		} else {
+			pingTarget = wanSite.ActiveWANLabel
+		}
+	}
+	sendSSE(map[string]any{"phase": "ping", "message": "正在连接" + pingTarget + "..."})
 	stopHB := make(chan struct{})
 	hbDone := make(chan struct{})
 	go func() {
@@ -94,7 +104,7 @@ func (h streamsRoutes) handleSpeedtestStream(w http.ResponseWriter, r *http.Requ
 			}
 		}
 	}()
-	res, saved, err := (gatewayBridge{a}).runWAN(r.Context(), func(event wanEvent) {
+	res, saved, err := (gatewayBridge{a}).runWANWithEgress(r.Context(), wanID, func(event wanEvent) {
 		payload := map[string]any{"phase": event.Phase, "ms": event.Ms, "mbps": event.Mbps}
 		if event.Message != "" {
 			payload["message"] = event.Message
@@ -164,11 +174,11 @@ func (h streamsRoutes) handleProxySpeedtestStream(w http.ResponseWriter, r *http
 	}
 
 	speedGroup := h.a.siteConfig().SpeedTest.ProxyGroup
+	resolvedLeaf, speedTarget, prevSel := h.resolveProxySpeedTarget(target, speedGroup)
 	var (
-		resolvedLeaf, speedTarget, prevSel = h.resolveProxySpeedTarget(target, speedGroup)
-		meta                               proxyBenchMeta
-		downRes                            proxyDownResult
-		upRes                              proxyUpResult
+		meta    proxyBenchMeta
+		downRes proxyDownResult
+		upRes   proxyUpResult
 	)
 	sendSSE(map[string]any{"phase": "ping", "node": target, "resolvedNode": resolvedLeaf})
 
@@ -179,49 +189,46 @@ func (h streamsRoutes) handleProxySpeedtestStream(w http.ResponseWriter, r *http
 	latencyOk := latencyMs > 0
 	sendSSE(map[string]any{"phase": "ping_done", "latencyMs": latencyMs, "latencyOk": latencyOk, "resolvedNode": resolvedLeaf})
 
-	inSpeedGroup := speedTarget != ""
-	if inSpeedGroup {
-		if restore, switched := h.switchSpeedtestGroup(speedGroup, speedTarget, prevSel); switched {
-			defer restore()
-			proxyURL, proxyErr := readNikkiMixedProxyURL()
-			if proxyErr != nil || proxyURL == nil {
-				sendSSE(map[string]any{"phase": "error", "error": "无法解析本地 Nikki 代理地址，已中止测速防止误走直连"})
-				return
-			}
-			cfg := gw.ProxyWorkerConfig{
-				ProxyURL:   proxyURL.String(),
-				Streams:    streams,
-				SourcePref: sourcePref,
-			}
-			runRes, runErr := (gatewayBridge{a}).runProxy(r.Context(), cfg, func(ev gw.ProxyEvent) {
-				switch ev.Phase {
-				case "meta":
-					if ev.Meta != nil && (ev.Meta.ExitIP != "" || ev.Meta.ExitColo != "") {
-						sendSSE(map[string]any{
-							"phase": "meta", "exitIp": ev.Meta.ExitIP, "colo": ev.Meta.ExitColo, "asOrg": ev.Meta.ExitOrg,
-							"streams": streams, "source": sourcePref, "node": target, "resolved": resolvedLeaf,
-						})
-					}
-				case "down":
-					sendSSE(map[string]any{"phase": "down", "ms": ev.Ms, "mbps": ev.Mbps, "avgMbps": ev.AvgMbps, "streams": streams})
-				case "up":
-					sendSSE(map[string]any{"phase": "up", "ms": ev.Ms, "mbps": ev.Mbps})
-				}
-			})
-			if r.Context().Err() != nil {
-				return
-			}
-			if runErr != nil {
-				log.Printf("streams: proxy speedtest failed: %v", runErr)
-				msg := "代理测速未完成，请稍后重试"
-				if errors.Is(runErr, gw.ErrProxySpeedBusy) {
-					msg = gw.ErrProxySpeedBusy.Error()
-				}
-				sendSSE(map[string]any{"phase": "error", "error": msg})
-				return
-			}
-			meta, downRes, upRes = runRes.Meta, runRes.Down, runRes.Up
+	proxyURL, restore, inSpeedGroup, proxyErrMsg := h.prepareProxySpeedEndpoint(r.Context(), target, resolvedLeaf, speedGroup, speedTarget, prevSel)
+	if proxyErrMsg != "" {
+		sendSSE(map[string]any{"phase": "error", "error": proxyErrMsg})
+		return
+	}
+	if inSpeedGroup && proxyURL != nil {
+		defer restore()
+		cfg := gw.ProxyWorkerConfig{
+			ProxyURL:   proxyURL.String(),
+			Streams:    streams,
+			SourcePref: sourcePref,
 		}
+		runRes, runErr := (gatewayBridge{a}).runProxy(r.Context(), cfg, func(ev gw.ProxyEvent) {
+			switch ev.Phase {
+			case "meta":
+				if ev.Meta != nil && (ev.Meta.ExitIP != "" || ev.Meta.ExitColo != "") {
+					sendSSE(map[string]any{
+						"phase": "meta", "exitIp": ev.Meta.ExitIP, "colo": ev.Meta.ExitColo, "asOrg": ev.Meta.ExitOrg,
+						"streams": streams, "source": sourcePref, "node": target, "resolved": resolvedLeaf,
+					})
+				}
+			case "down":
+				sendSSE(map[string]any{"phase": "down", "ms": ev.Ms, "mbps": ev.Mbps, "avgMbps": ev.AvgMbps, "streams": streams})
+			case "up":
+				sendSSE(map[string]any{"phase": "up", "ms": ev.Ms, "mbps": ev.Mbps})
+			}
+		})
+		if r.Context().Err() != nil {
+			return
+		}
+		if runErr != nil {
+			log.Printf("streams: proxy speedtest failed: %v", runErr)
+			msg := "代理测速未完成，请稍后重试"
+			if errors.Is(runErr, gw.ErrProxySpeedBusy) {
+				msg = gw.ErrProxySpeedBusy.Error()
+			}
+			sendSSE(map[string]any{"phase": "error", "error": msg})
+			return
+		}
+		meta, downRes, upRes = runRes.Meta, runRes.Down, runRes.Up
 	}
 
 	historySaved := h.saveProxySpeedHistory(target, resolvedLeaf, streams, latencyMs, downRes, upRes)
@@ -340,6 +347,65 @@ func (h streamsRoutes) switchSpeedtestGroup(speedGroup, speedTarget, prevSel str
 		}
 	}
 	return restore, true
+}
+
+func (h streamsRoutes) isSelectorGroup(name string) bool {
+	mi := opsBridge(h).readMihomoCached()
+	raw, ok := mi.Proxies[name]
+	if !ok {
+		return false
+	}
+	var mp struct {
+		Type string `json:"type"`
+	}
+	return json.Unmarshal(raw, &mp) == nil && strings.EqualFold(mp.Type, "Selector")
+}
+
+func (h streamsRoutes) prepareProxySpeedEndpoint(ctx context.Context, target, resolvedLeaf, speedGroup, speedTarget, prevSel string) (*url.URL, func(), bool, string) {
+	if rawProxyURL := strings.TrimSpace(h.a.siteConfig().SpeedTest.ProxyURL); rawProxyURL != "" {
+		u, err := url.Parse(rawProxyURL)
+		if err != nil || u.Scheme == "" || u.Host == "" {
+			return nil, nil, false, "代理测速地址无效，已中止测速防止误走直连"
+		}
+		if h.isSelectorGroup(target) && !strings.EqualFold(target, "GLOBAL") && target != speedGroup {
+			u.User = url.UserPassword(target, h.a.life.cfg.MihomoSecret)
+			return u, func() {}, true, ""
+		}
+		if speedGroup == "" {
+			return nil, nil, false, "未配置 DAE 测速分组，无法路由测速"
+		}
+		pinTarget := resolvedLeaf
+		if pinTarget == "" {
+			pinTarget = target
+		}
+		pinCtx, cancel := context.WithTimeout(ctx, 18*time.Second)
+		defer cancel()
+		pl, _ := json.Marshal(map[string]string{"name": pinTarget})
+		resp, err := opsBridge(h).mihomoReqCtx(pinCtx, http.MethodPut, "/proxies/"+url.PathEscape(speedGroup), bytes.NewReader(pl))
+		if err != nil {
+			log.Printf("streams: DAE speedtest pin failed: %v", err)
+			return nil, nil, false, "切换 DAE 测速节点失败，请稍后重试"
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode >= 400 {
+			return nil, nil, false, "切换 DAE 测速节点失败，请稍后重试"
+		}
+		u.User = url.UserPassword(speedGroup, h.a.life.cfg.MihomoSecret)
+		return u, func() {}, true, ""
+	}
+	if speedTarget == "" {
+		return nil, nil, false, ""
+	}
+	restore, switched := h.switchSpeedtestGroup(speedGroup, speedTarget, prevSel)
+	if !switched {
+		return nil, nil, false, ""
+	}
+	proxyURL, proxyErr := readNikkiMixedProxyURL()
+	if proxyErr != nil || proxyURL == nil {
+		restore()
+		return nil, nil, true, "无法解析本地 Nikki 代理地址，已中止测速防止误走直连"
+	}
+	return proxyURL, restore, true, ""
 }
 
 func (h streamsRoutes) saveProxySpeedHistory(target, resolvedLeaf string, streams, latencyMs int, downRes proxyDownResult, upRes proxyUpResult) bool {

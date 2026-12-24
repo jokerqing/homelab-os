@@ -254,8 +254,10 @@ func (g gatewayBridge) auditWAN(e wanTimelineEvent) { gw.AuditWAN(e, g.a.recordA
 func (g gatewayBridge) wanEvents(c context.Context, t time.Time) any {
 	return g.a.gwEnv().WANEvents(c, t)
 }
-func (g gatewayBridge) runWAN(p context.Context, cb func(wanEvent)) (SpeedTestResult, bool, error) {
-	return g.a.gwEnv().RunWAN(p, cb)
+func (g gatewayBridge) runWANWithEgress(p context.Context, wanID string, cb func(wanEvent)) (SpeedTestResult, bool, error) {
+	env := g.a.gwEnv()
+	env.RunWANDeps.Site = env.RunWANDeps.Site.ResolveWANEgress(wanID)
+	return env.RunWAN(p, cb)
 }
 func (g gatewayBridge) runProxy(p context.Context, cfg gw.ProxyWorkerConfig, cb func(gw.ProxyEvent)) (gw.ProxyRunResult, error) {
 	return runProxySpeed(p, gw.RunProxyDeps{InstalledRouter: installedRouter}, cfg, cb)

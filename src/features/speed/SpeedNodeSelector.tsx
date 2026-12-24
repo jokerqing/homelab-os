@@ -43,6 +43,8 @@ const REGION_GROUP_DEFS: Array<{
 const SKIP_POLICY_GROUP =
   /^(GLOBAL|DIRECT|REJECT)$|Proxy|ChatGPT|Claude|Speedtest|Apple|Download|Microsoft|Google|\bDev\b|Crypto|Payment|Video|Final/i;
 
+const isAutoPolicyOption = (opt: string) => /^AUTO\s*\(/i.test(opt);
+
 export function buildProxyNodeTree(proxyGroups: ProxyGroup[]): ProxyNodeTreeGroup[] {
   if (!proxyGroups || proxyGroups.length === 0) return [];
 
@@ -51,7 +53,7 @@ export function buildProxyNodeTree(proxyGroups: ProxyGroup[]): ProxyNodeTreeGrou
 
   const knownLeaves: string[] = [];
   const pushLeaf = (name: string) => {
-    if (!name || name === "DIRECT" || name === "REJECT" || groupNameSet.has(name)) return;
+    if (!name || name === "DIRECT" || name === "REJECT" || isAutoPolicyOption(name) || groupNameSet.has(name)) return;
     if (!knownLeaves.includes(name)) knownLeaves.push(name);
   };
   for (const opt of speedtestGroup?.options ?? []) pushLeaf(opt);
@@ -74,7 +76,7 @@ export function buildProxyNodeTree(proxyGroups: ProxyGroup[]): ProxyNodeTreeGrou
     const reNode = new RegExp(`\\bUS${num}\\b`, "i");
     const rawChildren: string[] = [];
     for (const opt of group.options) {
-      if (opt !== "DIRECT" && opt !== "REJECT" && !groupNameSet.has(opt) && !rawChildren.includes(opt)) {
+      if (opt !== "DIRECT" && opt !== "REJECT" && !isAutoPolicyOption(opt) && !groupNameSet.has(opt) && !rawChildren.includes(opt)) {
         rawChildren.push(opt);
       }
     }
@@ -100,7 +102,7 @@ export function buildProxyNodeTree(proxyGroups: ProxyGroup[]): ProxyNodeTreeGrou
     usedGroups.add(group.name);
 
     const rawChildren = group.options.filter((opt) => {
-      if (opt === "DIRECT" || opt === "REJECT" || groupNameSet.has(opt)) return false;
+      if (opt === "DIRECT" || opt === "REJECT" || isAutoPolicyOption(opt) || groupNameSet.has(opt)) return false;
       if (!def.selectable && claimedRegionLeaves.has(opt)) return false;
       return true;
     });
@@ -124,7 +126,7 @@ export function buildProxyNodeTree(proxyGroups: ProxyGroup[]): ProxyNodeTreeGrou
   for (const g of proxyGroups) {
     if (usedGroups.has(g.name) || SKIP_POLICY_GROUP.test(g.name) || isHiddenGroup(g.name)) continue;
     const rawChildren = g.options.filter(
-      (opt) => opt !== "DIRECT" && opt !== "REJECT" && !groupNameSet.has(opt),
+      (opt) => opt !== "DIRECT" && opt !== "REJECT" && !isAutoPolicyOption(opt) && !groupNameSet.has(opt),
     );
     if (rawChildren.length === 0) continue;
     usedGroups.add(g.name);
@@ -138,7 +140,7 @@ export function buildProxyNodeTree(proxyGroups: ProxyGroup[]): ProxyNodeTreeGrou
 
   if (tree.length === 0) {
     for (const g of proxyGroups) {
-      const opts = g.options.filter((opt) => opt !== "DIRECT" && opt !== "REJECT");
+      const opts = g.options.filter((opt) => opt !== "DIRECT" && opt !== "REJECT" && !isAutoPolicyOption(opt));
       if (opts.length === 0) continue;
       tree.push({
         id: `grp-${g.name}`,

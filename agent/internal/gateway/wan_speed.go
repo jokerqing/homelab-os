@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"runtime"
@@ -63,12 +64,57 @@ func RunWANWorker(siteJSON string) error {
 }
 
 func NewWANClient(connections int, meter *TrafficMeter) *speedtest.Speedtest {
+	return NewWANClientWithSite(connections, meter, config.SpeedTestConfig{})
+}
+
+func NewWANClientWithSite(connections int, meter *TrafficMeter, site config.SpeedTestConfig) *speedtest.Speedtest {
 	// A fresh manager per attempt isolates the counters, callbacks and handlers.
 	client := &speedtest.Speedtest{Manager: speedtest.NewDataManager()}
-	speedtest.WithDoer(&http.Client{Timeout: 15 * time.Second})(client)
+	dialer := &net.Dialer{
+		Timeout:   10 * time.Second,
+		KeepAlive: 30 * time.Second,
+		Control:   wanDialerControl(site.DirectDSCP),
+	}
+	if bindIP := net.ParseIP(strings.TrimSpace(site.ActiveBindIP)); bindIP != nil {
+		dialer.LocalAddr = &net.TCPAddr{IP: bindIP}
+	}
+	if dnsAddr := strings.TrimSpace(site.DirectDNS); dnsAddr != "" {
+		if !strings.Contains(dnsAddr, ":") {
+			dnsAddr += ":53"
+		}
+		dnsDialer := &net.Dialer{
+			Timeout: 3 * time.Second,
+			Control: wanDialerControl(site.DirectDSCP),
+		}
+		bindIP := net.ParseIP(strings.TrimSpace(site.ActiveBindIP))
+		dialer.Resolver = &net.Resolver{
+			PreferGo: true,
+			Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+				d := *dnsDialer
+				if bindIP != nil {
+					if strings.HasPrefix(network, "udp") {
+						d.LocalAddr = &net.UDPAddr{IP: bindIP}
+					} else {
+						d.LocalAddr = &net.TCPAddr{IP: bindIP}
+					}
+				}
+				return d.DialContext(ctx, network, dnsAddr)
+			},
+		}
+	}
+	dialCtx := meter.wrap(dialer.DialContext)
+	tr := &http.Transport{
+		Proxy:               nil,
+		DialContext:         dialCtx,
+		MaxIdleConns:        32,
+		MaxIdleConnsPerHost: 16,
+		IdleConnTimeout:     30 * time.Second,
+	}
+	speedtest.WithDoer(&http.Client{Timeout: 15 * time.Second, Transport: tr})(client)
 	cfg := &speedtest.UserConfig{PingMode: speedtest.HTTP, MaxConnections: connections}
 	client.NewUserConfig(cfg)
-	cfg.T.DialContext = meter.wrap(cfg.T.DialContext)
+	cfg.T.Proxy = nil
+	cfg.T.DialContext = dialCtx
 	return client
 }
 
@@ -144,13 +190,16 @@ func SelectFallbackWANServers(servers speedtest.Servers, site config.SpeedTestCo
 }
 
 func testWANServer(output *json.Encoder, site config.SpeedTestConfig, meter *TrafficMeter, auto bool) error {
-	client := NewWANClient(0, meter)
+	client := NewWANClientWithSite(0, meter, site)
 	userCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	user, _ := client.FetchUserInfoContext(userCtx)
 	cancel()
 	isp := ""
 	if user != nil {
 		isp = user.Isp
+	}
+	if isp == "" && site.ActiveWANLabel != "" {
+		isp = site.ActiveWANLabel
 	}
 	timeout := 8 * time.Second
 	if auto {
@@ -352,6 +401,15 @@ func RunWAN(parent context.Context, deps RunWANDeps, progress func(WANEvent)) (m
 	}
 	if waitErr := cmd.Wait(); ctx.Err() != nil || waitErr != nil || err != nil || result == nil || !result.HasResult {
 		return deps.LoadLast(), false, errors.New("外网测速未完成，请稍后重试")
+	}
+	if lbl := strings.TrimSpace(deps.Site.ActiveWANLabel); lbl != "" {
+		prefix := "[" + lbl + "] "
+		if id := strings.TrimSpace(deps.Site.ActiveWANID); id != "" {
+			prefix = "[" + id + " " + lbl + "] "
+		}
+		if !strings.HasPrefix(result.Server, prefix) {
+			result.Server = prefix + result.Server
+		}
 	}
 	deps.SaveResult(*result)
 	err = deps.AppendHistory(*result, down, up)

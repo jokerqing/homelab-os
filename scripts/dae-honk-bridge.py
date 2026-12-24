@@ -15,10 +15,12 @@ import concurrent.futures
 import datetime as dt
 import hmac
 import http.server
+import ipaddress
 import json
 import os
 import pathlib
 import re
+import select
 import shutil
 import socket
 import struct
@@ -30,6 +32,45 @@ import urllib.parse
 from typing import Any
 
 AUTO_OPTION = "AUTO (min_avg10)"
+INTERNAL_SPEEDTEST_GROUP = "speedtest"
+INTERNAL_SPEEDTEST_DSCP = 49
+GROUP_DSCP_BASE = 32
+DEFAULT_GROUP_DSCP_MAP: dict[str, int] = {
+    "hk": 32,
+    "jp": 33,
+    "tw": 34,
+    "hk-o": 35,
+    "us": 36,
+    "us-o": 37,
+    "CF": 38,
+    "EMBY": 39,
+    "sub_uk": 40,
+    "sub_jp": 41,
+    "sub_tw": 42,
+    "sub_de": 43,
+    "sub_kr": 44,
+    "sub_ca": 45,
+    "sub_au": 46,
+    "sub_fr": 47,
+    "sub_sg": 48,
+    INTERNAL_SPEEDTEST_GROUP: INTERNAL_SPEEDTEST_DSCP,
+}
+
+
+def is_internal_dscp_rule(expr: str) -> bool:
+    return "pname(python3)" in expr and "dscp(" in expr
+
+
+def dae_filter_matches_leaf(gbody: str, leaf_name: str) -> bool:
+    for line in gbody.splitlines():
+        s = line.strip()
+        if not s.startswith("filter:"):
+            continue
+        f_raw = s.split(":", 1)[1].strip()
+        m = re.match(r"^name\(\s*['\"]?([^'\")]+)['\"]?\s*\)$", f_raw)
+        if m and m.group(1).strip() == leaf_name:
+            return True
+    return False
 
 
 def utc_iso() -> str:
@@ -639,7 +680,10 @@ class DaeBridgeState:
             parsed = self.parsed
             delays = dict(self.delays)
         proxies: dict[str, Any] = {}
-        group_names = [g["name"] for g in parsed.get("groups", [])]
+        all_nodes = parsed.get("allNodes", {})
+        all_groups = parsed.get("groups", [])
+        user_groups = [g for g in all_groups if g["name"] != INTERNAL_SPEEDTEST_GROUP]
+        group_names = [g["name"] for g in user_groups]
         proxies["GLOBAL"] = {
             "name": "GLOBAL",
             "type": "Selector",
@@ -657,7 +701,7 @@ class DaeBridgeState:
             "udp": True,
             "hidden": True,
         }
-        for n_name, n in parsed.get("allNodes", {}).items():
+        for n_name, n in all_nodes.items():
             dinfo = delays.get(n_name)
             hist = [{"time": dinfo["time"], "delay": dinfo["delay"]}] if dinfo else []
             proxies[n_name] = {
@@ -666,7 +710,7 @@ class DaeBridgeState:
                 "history": hist,
                 "udp": True,
             }
-        for g in parsed.get("groups", []):
+        for g in user_groups:
             winner = self._group_winner(g, delays)
             dinfo = delays.get(winner)
             hist = [{"time": dinfo["time"], "delay": dinfo["delay"]}] if dinfo else []
@@ -674,10 +718,22 @@ class DaeBridgeState:
             proxies[g["name"]] = {
                 "name": g["name"],
                 "type": "Selector",
-                "now": winner if g.get("pinned") else winner,
+                "now": winner,
                 "all": opts,
                 "history": hist,
                 "udp": True,
+            }
+        st_group = next((g for g in all_groups if g["name"] == INTERNAL_SPEEDTEST_GROUP), None)
+        if st_group is not None:
+            cur_leaf = st_group["candidates"][0]["name"] if st_group.get("candidates") else ""
+            proxies[INTERNAL_SPEEDTEST_GROUP] = {
+                "name": INTERNAL_SPEEDTEST_GROUP,
+                "type": "Selector",
+                "now": cur_leaf,
+                "all": list(all_nodes.keys()),
+                "history": [],
+                "udp": True,
+                "hidden": True,
             }
         return {"proxies": proxies}
 
@@ -792,7 +848,7 @@ class DaeBridgeState:
 
     def build_providers_rules(self) -> dict[str, Any]:
         with self.lock:
-            rule_count = len(self.parsed.get("rules", []))
+            rule_count = sum(1 for r in self.parsed.get("rules", []) if not is_internal_dscp_rule(r.get("expr", "")))
         providers: dict[str, Any] = {
             "dae-routing": {
                 "name": "dae-routing",
@@ -840,6 +896,8 @@ class DaeBridgeState:
 
         groups_out = []
         for g in parsed.get("groups", []):
+            if g["name"] == INTERNAL_SPEEDTEST_GROUP:
+                continue
             winner = self._group_winner(g, delays)
             cands = []
             for c in g["candidates"]:
@@ -894,8 +952,82 @@ class DaeBridgeState:
             "geodata": geo_info,
             "subscriptions": parsed.get("subscriptions", []),
             "groups": groups_out,
-            "rules": parsed.get("rules", []),
+            "rules": [r for r in parsed.get("rules", []) if not is_internal_dscp_rule(r.get("expr", ""))],
         }
+
+    def resolve_group_dscp(self, target: str) -> int:
+        if not target or target == INTERNAL_SPEEDTEST_GROUP:
+            return INTERNAL_SPEEDTEST_DSCP
+        if target in DEFAULT_GROUP_DSCP_MAP:
+            return DEFAULT_GROUP_DSCP_MAP[target]
+        with self.lock:
+            rules = list(self.parsed.get("rules", []))
+        for r in rules:
+            if r.get("target") == target and is_internal_dscp_rule(r.get("expr", "")):
+                md = re.search(r"dscp\(\s*(\d+)\s*\)", r["expr"])
+                if md:
+                    return int(md.group(1))
+        return INTERNAL_SPEEDTEST_DSCP
+
+    def set_speedtest_leaf(self, leaf_name: str) -> tuple[bool, str]:
+        with self.op_lock:
+            self.reload_parsed()
+            if leaf_name not in self.parsed.get("allNodes", {}):
+                return False, f"node {leaf_name!r} not found"
+            orig_text = self.cfg_path.read_text(encoding="utf-8")
+            grb = extract_block(orig_text, "group")
+            if not grb:
+                return False, "group block not found"
+            g_start, g_end, g_body = grb
+            m = re.search(rf"(?m)^(\s*){re.escape(INTERNAL_SPEEDTEST_GROUP)}\s*\{{", g_body)
+            if not m:
+                return False, f"group block {INTERNAL_SPEEDTEST_GROUP!r} not found"
+            open_idx = g_body.find("{", m.start())
+            close_idx = find_matching_brace(g_body, open_idx)
+            if close_idx == -1:
+                return False, "unbalanced group braces"
+            inner = g_body[open_idx + 1 : close_idx]
+            if dae_filter_matches_leaf(inner, leaf_name):
+                return True, "unchanged"
+            indent = m.group(1) + "  "
+            safe_leaf = leaf_name.replace("\\", "\\\\").replace("'", "\\'")
+            new_inner = f"\n{indent}filter: name('{safe_leaf}')\n{indent}policy: fixed(0)\n{m.group(1)}"
+            new_g_body = g_body[: open_idx + 1] + new_inner + g_body[close_idx:]
+            new_text = orig_text[:g_start] + "group {" + new_g_body + "}" + orig_text[g_end:]
+
+            bak_dir = self.cfg_path.parent / "backups"
+            bak_dir.mkdir(parents=True, exist_ok=True)
+            ts = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+            bak_path = bak_dir / f"config.dae.honk-st-{ts}"
+            shutil.copy2(self.cfg_path, bak_path)
+
+            fd, tmp_name = tempfile.mkstemp(prefix="honk-st-", suffix=".dae", dir=str(self.cfg_path.parent))
+            os.close(fd)
+            tmp_path = pathlib.Path(tmp_name)
+            try:
+                tmp_path.write_text(new_text, encoding="utf-8")
+                os.chmod(tmp_path, 0o640)
+                env = dict(os.environ, DAE_LOCATION_ASSET=str(self.cfg_path.parent))
+                rc, vout = run_cmd_env(["dae", "validate", "-c", str(tmp_path)], timeout=20, env=env)
+                if rc != 0:
+                    return False, f"dae validate failed: {vout}"
+                os.replace(tmp_path, self.cfg_path)
+                rc_r, rout = run_cmd(["systemctl", "reload", "dae.service"], timeout=25)
+                if rc_r != 0:
+                    shutil.copy2(bak_path, self.cfg_path)
+                    run_cmd(["systemctl", "reload", "dae.service"], timeout=25)
+                    return False, f"dae reload failed (rolled back): {rout}"
+                tcx = self.refresh_tcx()
+                if not tcx.get("tcxEquivalent"):
+                    shutil.copy2(bak_path, self.cfg_path)
+                    run_cmd(["systemctl", "reload", "dae.service"], timeout=25)
+                    self.refresh_tcx()
+                    return False, "TCX check failed after reload (rolled back)"
+                self.reload_parsed()
+                return True, f"{INTERNAL_SPEEDTEST_GROUP} -> {leaf_name}"
+            finally:
+                if tmp_path.exists():
+                    tmp_path.unlink()
 
     def pin_group(self, group_name: str, target_name: str) -> tuple[bool, str]:
         with self.op_lock:
@@ -1116,7 +1248,10 @@ def make_handler(state: DaeBridgeState, token: str, allowed_ips: set[str]):
                 if not target:
                     self._send_json(400, {"message": "missing name"})
                     return
-                ok, msg = state.pin_group(gname, target)
+                if gname == INTERNAL_SPEEDTEST_GROUP:
+                    ok, msg = state.set_speedtest_leaf(target)
+                else:
+                    ok, msg = state.pin_group(gname, target)
                 self._send_json(200 if ok else 400, {"ok": ok, "message": msg})
                 return
             if path.startswith("/providers/proxies/"):
@@ -1143,9 +1278,227 @@ def make_handler(state: DaeBridgeState, token: str, allowed_ips: set[str]):
     return Handler
 
 
+def run_cmd_env(cmd: list[str], timeout: int = 30, env: dict[str, str] | None = None) -> tuple[int, str]:
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=env)
+        out = (r.stdout or "") + (("\n" + r.stderr) if r.stderr else "")
+        return r.returncode, out.strip()
+    except subprocess.TimeoutExpired:
+        return 124, f"command timed out after {timeout}s"
+    except Exception as exc:
+        return 1, str(exc)
+
+
+def resolve_via_dae_dns(host: str, dns_host: str = "127.0.0.1", dns_port: int = 5353) -> str:
+    try:
+        ipaddress.IPv4Address(host)
+        return host
+    except ValueError:
+        pass
+    try:
+        txid = int(time.monotonic_ns()) & 0xFFFF
+        hdr = struct.pack("!HHHHHH", txid, 0x0100, 1, 0, 0, 0)
+        qname = b"".join(bytes([len(p)]) + p.encode("idna") for p in host.strip(".").split(".")) + b"\x00"
+        pkt = hdr + qname + struct.pack("!HH", 1, 1)
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.settimeout(2.5)
+        try:
+            sock.sendto(pkt, (dns_host, dns_port))
+            data, _ = sock.recvfrom(4096)
+        finally:
+            sock.close()
+        if len(data) < 12:
+            return ""
+        qdcount, ancount = struct.unpack("!HH", data[4:8])
+        pos = 12
+        for _ in range(qdcount):
+            _, pos = decode_dns_name(data, pos)
+            pos += 4
+        for _ in range(ancount):
+            if pos >= len(data):
+                break
+            _, pos = decode_dns_name(data, pos)
+            if pos + 10 > len(data):
+                break
+            rtype, rclass, _ttl, rdlen = struct.unpack("!HHIH", data[pos : pos + 10])
+            pos += 10
+            if pos + rdlen > len(data):
+                break
+            if rtype == 1 and rclass == 1 and rdlen == 4:
+                return socket.inet_ntop(socket.AF_INET, data[pos : pos + 4])
+            pos += rdlen
+    except Exception:
+        return ""
+    return ""
+
+
+def pump_sockets(a: socket.socket, b: socket.socket) -> None:
+    socks = [a, b]
+    try:
+        while socks:
+            readable, _, _ = select.select(socks, [], [], 30.0)
+            if not readable:
+                break
+            for src in readable:
+                dst = b if src is a else a
+                try:
+                    buf = src.recv(65536)
+                except OSError:
+                    return
+                if not buf:
+                    try:
+                        dst.shutdown(socket.SHUT_WR)
+                    except OSError:
+                        pass
+                    if src in socks:
+                        socks.remove(src)
+                    continue
+                try:
+                    dst.sendall(buf)
+                except OSError:
+                    return
+    finally:
+        for s in (a, b):
+            try:
+                s.close()
+            except OSError:
+                pass
+
+
+def handle_connect_client(
+    conn: socket.socket,
+    addr: tuple[str, int],
+    state: DaeBridgeState,
+    token: str,
+    allowed_ips: set[str],
+    dns_addr: tuple[str, int],
+) -> None:
+    try:
+        if allowed_ips and addr[0] not in allowed_ips:
+            conn.sendall(b"HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n")
+            conn.close()
+            return
+        conn.settimeout(10.0)
+        raw = b""
+        while b"\r\n\r\n" not in raw and len(raw) < 16384:
+            chunk = conn.recv(4096)
+            if not chunk:
+                conn.close()
+                return
+            raw += chunk
+        header_bytes, _, leftover = raw.partition(b"\r\n\r\n")
+        lines = header_bytes.decode("latin-1", "ignore").split("\r\n")
+        if not lines:
+            conn.close()
+            return
+        parts = lines[0].split()
+        if len(parts) < 2 or parts[0].upper() != "CONNECT":
+            conn.sendall(b"HTTP/1.1 405 Method Not Allowed\r\nConnection: close\r\n\r\n")
+            conn.close()
+            return
+        target_group = ""
+        proxy_auth = ""
+        for line in lines[1:]:
+            if ":" in line:
+                k, v = line.split(":", 1)
+                if k.strip().lower() == "proxy-authorization":
+                    proxy_auth = v.strip()
+        if token:
+            ok = False
+            if proxy_auth.lower().startswith("basic "):
+                try:
+                    decoded = base64.b64decode(proxy_auth[6:].strip()).decode("utf-8", "ignore")
+                    if ":" in decoded:
+                        user, pw = decoded.split(":", 1)
+                        if hmac.compare_digest(pw, token):
+                            target_group = urllib.parse.unquote(user).strip()
+                            ok = True
+                except Exception:
+                    ok = False
+            if not ok:
+                conn.sendall(b'HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm="dae"\r\nConnection: close\r\n\r\n')
+                conn.close()
+                return
+        hp = parts[1].strip()
+        if ":" not in hp:
+            conn.sendall(b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n")
+            conn.close()
+            return
+        dst_host, dst_port_str = hp.rsplit(":", 1)
+        dst_host = dst_host.strip("[]")
+        if not dst_port_str.isdigit():
+            conn.sendall(b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n")
+            conn.close()
+            return
+        dst_port = int(dst_port_str)
+        if not (1 <= dst_port <= 65535):
+            conn.sendall(b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n")
+            conn.close()
+            return
+        dst_ip = resolve_via_dae_dns(dst_host, dns_addr[0], dns_addr[1])
+        if not dst_ip:
+            infos = socket.getaddrinfo(dst_host, dst_port, socket.AF_INET, socket.SOCK_STREAM)
+            if not infos:
+                conn.sendall(b"HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n")
+                conn.close()
+                return
+            dst_ip = str(infos[0][4][0])
+        ip_obj = ipaddress.ip_address(dst_ip)
+        if not ip_obj.is_global:
+            conn.sendall(b"HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n")
+            conn.close()
+            return
+        dscp = state.resolve_group_dscp(target_group)
+        upstream = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        upstream.settimeout(8.0)
+        upstream.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        upstream.setsockopt(socket.IPPROTO_IP, socket.IP_TOS, (dscp & 0x3F) << 2)
+        try:
+            upstream.connect((dst_ip, dst_port))
+        except OSError:
+            upstream.close()
+            conn.sendall(b"HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n")
+            conn.close()
+            return
+        upstream.settimeout(30.0)
+        conn.settimeout(30.0)
+        conn.sendall(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+        if leftover:
+            upstream.sendall(leftover)
+        pump_sockets(conn, upstream)
+    except Exception:
+        try:
+            conn.close()
+        except OSError:
+            pass
+
+
+def start_connect_proxy(
+    listen_addr: str,
+    state: DaeBridgeState,
+    token: str,
+    allowed_ips: set[str],
+    dns_addr: tuple[str, int],
+) -> None:
+    host, port_str = listen_addr.rsplit(":", 1)
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind((host, int(port_str)))
+    srv.listen(64)
+    while True:
+        conn, addr = srv.accept()
+        threading.Thread(
+            target=handle_connect_client,
+            args=(conn, addr, state, token, allowed_ips, dns_addr),
+            daemon=True,
+        ).start()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--listen", default="127.0.0.1:9090")
+    parser.add_argument("--proxy-listen", default="")
+    parser.add_argument("--dns-addr", default="127.0.0.1:5353")
     parser.add_argument("--allow-ips", default="127.0.0.1")
     parser.add_argument("--token-file", default="")
     parser.add_argument("--dae-config", default="/etc/dae/config.dae")
@@ -1173,6 +1526,13 @@ def main() -> None:
             time.sleep(60)
 
     threading.Thread(target=probe_loop, daemon=True).start()
+    if args.proxy_listen:
+        dh, dp = args.dns_addr.rsplit(":", 1)
+        threading.Thread(
+            target=start_connect_proxy,
+            args=(args.proxy_listen, state, token, allowed_ips, (dh, int(dp))),
+            daemon=True,
+        ).start()
     srv = http.server.ThreadingHTTPServer((host, int(port_str)), make_handler(state, token, allowed_ips))
     srv.serve_forever()
 

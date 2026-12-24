@@ -4,9 +4,11 @@ import {
   IconServer as Server,
   IconSquare as Square,
 } from "../../components/v5/KubaiIcons";
+import type { WanLinkInfo } from "../../types/network";
 import type { SpeedSample } from "../../engine/liveAdapter";
 import { measuredPeak } from "./speedCurve";
 import { ProxyNodeTreeSelect, type ProxyNodeTreeGroup } from "./SpeedNodeSelector";
+import { WanEgressSelect } from "./WanEgressSelect";
 import { type SpeedMode, type TestStage } from "./useSpeedTestRunner";
 
 function fmtSpeedDigits(mbps: number | null | undefined): string {
@@ -484,6 +486,9 @@ export function SpeedHeroSection({
   proxyNodeTree,
   selectedProxyNode,
   onSelectProxyNode,
+  wanLinks,
+  selectedWanId,
+  onSelectWanId,
   onStart,
   onStop,
 }: {
@@ -506,6 +511,9 @@ export function SpeedHeroSection({
   proxyNodeTree: ProxyNodeTreeGroup[];
   selectedProxyNode: string;
   onSelectProxyNode: (next: string) => void;
+  wanLinks?: WanLinkInfo[];
+  selectedWanId?: string;
+  onSelectWanId?: (next: string) => void;
   onStart: () => void;
   onStop: () => void;
   onReset?: () => void;
@@ -682,13 +690,25 @@ export function SpeedHeroSection({
         className="relative grid h-[110px] w-full max-w-[540px] shrink-0 grid-cols-1 gap-3.5 sm:h-[52px] sm:grid-cols-[1fr_auto_1fr] sm:items-center sm:gap-5"
       >
         <div className="flex min-h-12 min-w-0 items-center gap-3 sm:flex-row-reverse sm:text-right">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--u5-border)] bg-[var(--u5-surface)] text-[var(--u5-ink-2)]">
-            {sourceMeta.icon}
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="truncate text-[length:var(--u5-fs-md)] font-medium text-[var(--u5-ink)]">{sourceMeta.title}</div>
-            <div className="u5-mono mt-0.5 truncate text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">{sourceMeta.subtitle}</div>
-          </div>
+          {mode === "wan" && wanLinks && wanLinks.length >= 2 && onSelectWanId ? (
+            <WanEgressSelect
+              wanLinks={wanLinks}
+              value={selectedWanId || wanLinks[0].id}
+              onChange={onSelectWanId}
+              disabled={running}
+              icon={sourceMeta.icon}
+            />
+          ) : (
+            <>
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--u5-border)] bg-[var(--u5-surface)] text-[var(--u5-ink-2)]">
+                {sourceMeta.icon}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-[length:var(--u5-fs-md)] font-medium text-[var(--u5-ink)]">{sourceMeta.title}</div>
+                <div className="u5-mono mt-0.5 truncate text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">{sourceMeta.subtitle}</div>
+              </div>
+            </>
+          )}
         </div>
 
         <div aria-hidden="true" className="hidden h-7 w-px bg-[var(--u5-border)] sm:block" />

@@ -125,8 +125,15 @@ func (a *Agent) publishTelemetryLocked() {
 	// A client scan may predate a just-committed rename. Use the latest names
 	// on the private snapshot, without mutating slices shared with observers.
 	a.clients.mu.Lock()
+	siteCfg := a.siteConfig()
 	for i := range clients {
-		clients[i].Alias = a.clients.aliases[clients[i].MAC]
+		al := a.clients.aliases[clients[i].MAC]
+		if al == "" {
+			if apNode, ok := siteCfg.APByMAC(clients[i].MAC); ok && apNode.Name != "" {
+				al = apNode.Name
+			}
+		}
+		clients[i].Alias = al
 	}
 	a.clients.mu.Unlock()
 

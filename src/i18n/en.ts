@@ -2544,4 +2544,7 @@ export const EN: Record<string, string> = {
   "匹配表达式": "Match expression",
   "目标分组": "Target group",
   "DAE eBPF 透明代理": "DAE eBPF transparent proxy",
+  "DAE 透明代理": "DAE transparent proxy",
+  "选择测速 WAN 出口，当前 {0}": "Select WAN egress for speed test, current {0}",
+  "WAN 测速出口": "WAN speed test egress",
 };
