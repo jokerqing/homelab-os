@@ -5,6 +5,18 @@ import type { LiveTrafficAnalyticsResponse, TrafficAnalyticsWindow } from "../..
 
 export type ProxySubTab = "overview" | "policy" | "flows";
 
+let pendingPolicyGroupId = "";
+
+export function requestPolicyGroupFocus(id: string): void {
+  pendingPolicyGroupId = id;
+}
+
+export function consumePolicyGroupFocus(): string {
+  const id = pendingPolicyGroupId;
+  pendingPolicyGroupId = "";
+  return id;
+}
+
 export const POLICY_MODE_LABELS: Record<ProxyGroup["mode"], string> = {
   select: tr("手动"),
   fallback: tr("故障转移"),

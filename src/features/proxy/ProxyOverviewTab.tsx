@@ -20,6 +20,7 @@ import {
 } from "../../engine/liveAdapter";
 import { TrafficRegions } from "../../components/TrafficRegions";
 import { RegionDetailsGrid } from "../../components/v5/RegionDetailsGrid";
+import { isInternalOrAutoGroup, selectionPath } from "../../engine/monitor";
 import { fmtBytes, fmtCount, regionFlag, regionLabel } from "../../engine/regionTraffic";
 import {
   CapsuleSeg,
@@ -32,14 +33,16 @@ import {
   rateSpanLabel,
 } from "../../components/v5/UniFiPrimitives";
 import {
+  cleanPolicyGroupName,
   computeProtocolBreakdown,
-  coreNodesForOverview,
   formatChartStartClock,
   formatPeakMbpsLabel,
-  isSelfHostedNode,
+  isDirectTarget,
+  requestPolicyGroupFocus,
   windowTotals,
   type ProxySubTab,
 } from "./ProxyHelpers";
+import { PolicyGroupIcon } from "./PolicyGroupIcon";
 import { latencyTextClass } from "../../lib/signalTone";
 import { TargetLabel } from "./ProxyFlowsTab";
 import { DaeEngineBanner, DaeModePicker, isDaeCore, useDaeStatus } from "./DaeControlPanel";
@@ -89,7 +92,9 @@ function ProxyOverviewRail({
   directTotal,
   proxySharePct,
   busyAction,
-  coreNodesList,
+  overviewGroups,
+  selectionMap,
+  nodeMap,
   protocolBreakdown,
   appCategories,
   analyticsLoaded,
@@ -106,7 +111,9 @@ function ProxyOverviewRail({
   directTotal: string;
   proxySharePct: number | null;
   busyAction: string | null;
-  coreNodesList: NetworkSnapshot["usNodes"];
+  overviewGroups: NetworkSnapshot["proxyGroups"];
+  selectionMap: Map<string, string>;
+  nodeMap: Map<string, NetworkSnapshot["usNodes"][number]>;
   protocolBreakdown: ReturnType<typeof computeProtocolBreakdown>;
   appCategories: Array<{ id: string; label: string; gb: number }>;
   analyticsLoaded: boolean;
@@ -203,7 +210,7 @@ function ProxyOverviewRail({
 
       <section className="flex flex-col gap-1 border-t border-[var(--u5-hairline)] pt-3">
         <div className="flex items-center justify-between">
-          <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">{tr("核心节点延迟")}</span>
+          <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">{tr("策略组延迟")}</span>
           <button
             type="button"
             disabled={busyAction !== null}
@@ -213,30 +220,52 @@ function ProxyOverviewRail({
             {busyAction === "delay" ? tr("测延迟中...") : tr("重测延迟")}
           </button>
         </div>
-        <div className="flex flex-col">
-          {coreNodesList.map((n) => {
-            const isSelf = isSelfHostedNode(n);
+        <div className="flex flex-col gap-0.5">
+          {overviewGroups.map((g) => {
+            const leaf = selectionPath(g.selected, selectionMap).at(-1) ?? g.selected;
+            const leafIsDirect = isDirectTarget(leaf);
+            const node = nodeMap.get(leaf);
+            const displayGroup = cleanPolicyGroupName(g.name);
+            const displayLeaf = leafIsDirect ? tr("WAN 直连") : cleanPolicyGroupName(leaf) || "—";
             return (
               <button
-                key={n.id}
+                key={g.id}
                 type="button"
-                onClick={() => onSubTabChange("policy")}
-                className="-mx-2 flex items-center justify-between gap-2 rounded-[var(--u5-r-xs)] px-2 py-1 text-left text-[length:var(--u5-fs-sm)] transition hover:bg-[var(--u5-hover)]"
+                onClick={() => {
+                  requestPolicyGroupFocus(g.id);
+                  onSubTabChange("policy");
+                }}
+                className="-mx-2 flex items-center justify-between gap-2 rounded-[var(--u5-r-xs)] px-2 py-1.5 text-left transition hover:bg-[var(--u5-hover)]"
               >
-                <span className="flex min-w-0 items-center gap-1.5">
-                  {isSelf && (
-                    <span className="u5-badge bg-[var(--u5-blue-soft)] text-[var(--u5-blue)]">
-                      {tr("自建")}
-                    </span>
-                  )}
-                  <span className="[overflow-wrap:anywhere] font-medium text-[var(--u5-ink)]">{n.name}</span>
-                </span>
+                <div className="flex min-w-0 flex-1 items-center gap-2">
+                  <PolicyGroupIcon name={g.name} active={false} />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-[length:var(--u5-fs-sm)] font-medium leading-[1.3] text-[var(--u5-ink)]">
+                      {displayGroup}
+                    </div>
+                    <div className="u5-mono mt-0.5 truncate text-[length:var(--u5-fs-xs)] leading-[1.2] text-[var(--u5-ink-3)]">
+                      {displayLeaf}
+                    </div>
+                  </div>
+                </div>
                 <span
                   className={`u5-mono shrink-0 text-[length:var(--u5-fs-sm)] font-medium ${
-                    n.status === "tripped" ? "text-[var(--u5-bad)]" : latencyTextClass(n.latencyMs)
+                    node?.status === "tripped"
+                      ? "text-[var(--u5-bad)]"
+                      : typeof node?.latencyMs === "number" && node.latencyMs > 0
+                        ? latencyTextClass(node.latencyMs)
+                        : leafIsDirect
+                          ? "text-[var(--u5-ok)]"
+                          : "text-[var(--u5-ink-3)]"
                   }`}
                 >
-                  {typeof n.latencyMs === "number" && n.latencyMs > 0 ? `${Math.round(n.latencyMs)} ms` : "—"}
+                  {node?.status === "tripped"
+                    ? tr("超时")
+                    : typeof node?.latencyMs === "number" && node.latencyMs > 0
+                      ? `${Math.round(node.latencyMs)} ms`
+                      : leafIsDirect
+                        ? tr("直连")
+                        : "—"}
                 </span>
               </button>
             );
@@ -734,7 +763,15 @@ export function ProxyOverviewTab({
   const protocolBreakdown = useMemo(() => computeProtocolBreakdown(snap.flows), [snap.flows]);
   const proxyDownSeries = useMemo(() => snap.mihomo.proxyRates.map((r) => (r.down * 8) / 1e6), [snap.mihomo.proxyRates]);
   const proxyUpSeries = useMemo(() => snap.mihomo.proxyRates.map((r) => (r.up * 8) / 1e6), [snap.mihomo.proxyRates]);
-  const coreNodesList = useMemo(() => coreNodesForOverview(snap.usNodes), [snap.usNodes]);
+  const overviewGroups = useMemo(() => {
+    const primary = snap.proxyGroups.filter((g) => !isInternalOrAutoGroup(g));
+    return primary.length > 0 ? primary : snap.proxyGroups;
+  }, [snap.proxyGroups]);
+  const selectionMap = useMemo(
+    () => new Map(snap.proxyGroups.map((g) => [g.name, g.selected])),
+    [snap.proxyGroups],
+  );
+  const nodeMap = useMemo(() => new Map(snap.usNodes.map((n) => [n.name, n])), [snap.usNodes]);
   const liveSpanLabel = rateSpanLabel(snap.mihomo.proxyRates) || tr("近 40 分钟");
   const chartStartClock = useMemo(
     () => formatChartStartClock(snap.mihomo.proxyRates, snap.sampledAt),
@@ -841,7 +878,9 @@ export function ProxyOverviewTab({
         directTotal={directTotal}
         proxySharePct={proxySharePct}
         busyAction={busyAction}
-        coreNodesList={coreNodesList}
+        overviewGroups={overviewGroups}
+        selectionMap={selectionMap}
+        nodeMap={nodeMap}
         protocolBreakdown={protocolBreakdown}
         appCategories={appCategories}
         analyticsLoaded={Boolean(analytics)}

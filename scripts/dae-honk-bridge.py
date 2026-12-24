@@ -33,8 +33,13 @@ from typing import Any
 
 AUTO_OPTION = "AUTO (min_avg10)"
 INTERNAL_SPEEDTEST_GROUP = "speedtest"
+INTERNAL_PROBE_PREFIX = "probe_"
 INTERNAL_SPEEDTEST_DSCP = 49
 GROUP_DSCP_BASE = 32
+
+
+def is_internal_group(name: str) -> bool:
+    return name == INTERNAL_SPEEDTEST_GROUP or name.startswith(INTERNAL_PROBE_PREFIX)
 DEFAULT_GROUP_DSCP_MAP: dict[str, int] = {
     "jp": 33,
     "tw": 34,
@@ -393,6 +398,21 @@ def parse_dae_config(cfg_path: pathlib.Path) -> dict[str, Any]:
                 idx += 1
                 buf = ""
 
+    groups_by_name = {g["name"]: g for g in groups}
+    node_probe_dscp: dict[str, int] = {}
+    for r in rules:
+        tgt = r.get("target", "")
+        expr = r.get("expr", "")
+        if not tgt.startswith(INTERNAL_PROBE_PREFIX) or not is_internal_dscp_rule(expr):
+            continue
+        md = re.search(r"dscp\(\s*(\d+)\s*\)", expr)
+        if not md:
+            continue
+        g = groups_by_name.get(tgt)
+        cands = (g or {}).get("candidates") or []
+        if len(cands) == 1:
+            node_probe_dscp[cands[0]["name"]] = int(md.group(1))
+
     return {
         "global": global_cfg,
         "subscriptions": list(subs.values()),
@@ -400,6 +420,7 @@ def parse_dae_config(cfg_path: pathlib.Path) -> dict[str, Any]:
         "allNodes": all_nodes,
         "groups": groups,
         "rules": rules,
+        "nodeProbeDscp": node_probe_dscp,
     }
 
 
@@ -567,7 +588,68 @@ class DaeBridgeState:
             self.tcx = info
         return info
 
-    def _probe_single_node(self, node: dict[str, Any]) -> int:
+    def _read_http_headers(self, sock: socket.socket, leftover: bytes = b"") -> tuple[bytes, bytes]:
+        buf = leftover
+        while b"\r\n\r\n" not in buf and len(buf) < 16384:
+            chunk = sock.recv(4096)
+            if not chunk:
+                break
+            buf += chunk
+        if b"\r\n\r\n" not in buf:
+            return b"", buf
+        head, rest = buf.split(b"\r\n\r\n", 1)
+        return head, rest
+
+    def _probe_dscp_http204(self, dscp: int, probe_ip: str) -> int:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            sock.settimeout(5.0)
+            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            sock.setsockopt(socket.IPPROTO_IP, socket.IP_TOS, (dscp & 0x3F) << 2)
+            sock.connect((probe_ip, 80))
+
+            t_cold = time.monotonic()
+            sock.sendall(
+                b"GET /generate_204 HTTP/1.1\r\n"
+                b"Host: cp.cloudflare.com\r\n"
+                b"User-Agent: curl/8.5.0\r\n"
+                b"Connection: keep-alive\r\n\r\n"
+            )
+            head1, rest1 = self._read_http_headers(sock)
+            status1 = head1.split(b"\r\n", 1)[0]
+            if b" 204" not in status1:
+                return 0
+            cold_ms = max(1, int(round((time.monotonic() - t_cold) * 1000)))
+
+            if b"connection: close" not in head1.lower():
+                t0 = time.monotonic()
+                sock.sendall(
+                    b"GET /generate_204 HTTP/1.1\r\n"
+                    b"Host: cp.cloudflare.com\r\n"
+                    b"User-Agent: curl/8.5.0\r\n"
+                    b"Connection: close\r\n\r\n"
+                )
+                head2, _ = self._read_http_headers(sock, rest1)
+                status2 = head2.split(b"\r\n", 1)[0]
+                if b" 204" in status2:
+                    return max(1, int(round((time.monotonic() - t0) * 1000)))
+            return cold_ms
+        except Exception:
+            return 0
+        finally:
+            try:
+                sock.close()
+            except OSError:
+                pass
+
+    def _probe_single_node(
+        self,
+        node: dict[str, Any],
+        node_probe_dscp: dict[str, int] | None = None,
+        probe_ip: str = "",
+    ) -> int:
+        if not self.suspended and node_probe_dscp and probe_ip and node.get("name") in node_probe_dscp:
+            return self._probe_dscp_http204(int(node_probe_dscp[node["name"]]), probe_ip)
         scheme = node.get("scheme", "")
         host = node.get("host", "")
         port = int(node.get("port") or 0)
@@ -594,13 +676,21 @@ class DaeBridgeState:
     def probe_nodes(self, names: list[str] | None = None) -> dict[str, int]:
         with self.lock:
             all_nodes = dict(self.parsed.get("allNodes", {}))
+            node_probe_dscp = dict(self.parsed.get("nodeProbeDscp", {}))
         if names is None:
             target_names = sorted(n for n, info in all_nodes.items() if info.get("selfHosted"))
         else:
             target_names = [n for n in names if n in all_nodes]
+        probe_ip = ""
+        if not self.suspended and any(n in node_probe_dscp for n in target_names):
+            dh, dp = self.args.dns_addr.rsplit(":", 1)
+            probe_ip = resolve_via_dae_dns("cp.cloudflare.com", dh, int(dp)) or "162.159.135.42"
         results: dict[str, int] = {}
         with concurrent.futures.ThreadPoolExecutor(max_workers=12) as ex:
-            futs = {ex.submit(self._probe_single_node, all_nodes[n]): n for n in target_names}
+            futs = {
+                ex.submit(self._probe_single_node, all_nodes[n], node_probe_dscp, probe_ip): n
+                for n in target_names
+            }
             for fut in concurrent.futures.as_completed(futs):
                 n = futs[fut]
                 try:
@@ -676,7 +766,7 @@ class DaeBridgeState:
         proxies: dict[str, Any] = {}
         all_nodes = parsed.get("allNodes", {})
         all_groups = parsed.get("groups", [])
-        user_groups = [g for g in all_groups if g["name"] != INTERNAL_SPEEDTEST_GROUP]
+        user_groups = [g for g in all_groups if not is_internal_group(g["name"])]
         group_names = [g["name"] for g in user_groups]
         proxies["GLOBAL"] = {
             "name": "GLOBAL",
@@ -748,6 +838,8 @@ class DaeBridgeState:
         node_to_group: dict[str, str] = {}
         for g in parsed.get("groups", []):
             gname = g.get("name", "")
+            if is_internal_group(gname):
+                continue
             for c in g.get("candidates") or []:
                 cname = c.get("name", "")
                 if cname and cname not in node_to_group:
@@ -895,7 +987,7 @@ class DaeBridgeState:
 
         groups_out = []
         for g in parsed.get("groups", []):
-            if g["name"] == INTERNAL_SPEEDTEST_GROUP:
+            if is_internal_group(g["name"]):
                 continue
             winner = self._group_winner(g, delays)
             cands = []
@@ -957,6 +1049,10 @@ class DaeBridgeState:
     def resolve_group_dscp(self, target: str) -> int:
         if not target or target == INTERNAL_SPEEDTEST_GROUP:
             return INTERNAL_SPEEDTEST_DSCP
+        with self.lock:
+            node_dscp = self.parsed.get("nodeProbeDscp", {}).get(target)
+        if node_dscp is not None:
+            return int(node_dscp)
         if target in DEFAULT_GROUP_DSCP_MAP:
             return DEFAULT_GROUP_DSCP_MAP[target]
         with self.lock:

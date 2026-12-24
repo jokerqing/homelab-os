@@ -22,6 +22,7 @@ import { CapsuleSeg, MobileGlassHeader, OutlineSeg, SafeModePicker } from "../..
 import {
   POLICY_MODE_LABELS,
   cleanPolicyGroupName,
+  consumePolicyGroupFocus,
   isDirectTarget,
   isRegionPoolEntry,
   proxyOptionPriority,
@@ -1053,7 +1054,7 @@ export function ProxyPolicyTab({
   const daeState = useDaeStatus(isDae);
   const [policySubView, setPolicySubView] = useState<PolicySubView>("groups");
   const [policyQuery, setPolicyQuery] = useState("");
-  const [selectedPolicyGroupId, setSelectedPolicyGroupId] = useState("");
+  const [selectedPolicyGroupId, setSelectedPolicyGroupId] = useState(() => consumePolicyGroupFocus());
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   const [showInternalGroups, setShowInternalGroups] = useState(false);
   const [switchingGroupId, setSwitchingGroupId] = useState<string | null>(null);

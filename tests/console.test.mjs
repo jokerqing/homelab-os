@@ -115,4 +115,8 @@ test("coreNodesForOverview excludes subscription nodes and prioritizes self-host
   assert.equal(isSelfHostedNode(nodes[1]), true);
   assert.equal(proxyOptionPriority(nodes[0].name, nodes[0]), 3);
   assert.equal(proxyOptionPriority(nodes[1].name, nodes[1]), 0);
+  const { requestPolicyGroupFocus, consumePolicyGroupFocus } = await vite.ssrLoadModule("/src/features/proxy/ProxyHelpers.ts");
+  requestPolicyGroupFocus("us-o");
+  assert.equal(consumePolicyGroupFocus(), "us-o");
+  assert.equal(consumePolicyGroupFocus(), "");
 });

@@ -2068,7 +2068,7 @@ export const EN: Record<string, string> = {
   "{0}% 代理": "{0}% proxy",
   "代理累计": "Proxy total",
   "直连累计": "Direct total",
-  "核心节点延迟": "Core node latency",
+  "策略组延迟": "Policy group latency",
   "测延迟中...": "Testing...",
   "重测延迟": "Test again",
   "自建": "Self-hosted",
