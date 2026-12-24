@@ -266,6 +266,8 @@ export interface TelemetryControlSlice {
 
 export interface ShellTelemetrySlice {
   routerTempC: number;
+  auxTempC: number;
+  auxTempLabel: string;
   powerWatts: number;
   unreadAlarms: number;
   freshness: SnapshotFreshness;
@@ -318,6 +320,10 @@ const selectShellTelemetry = (state: TelemetryState): ShellTelemetrySlice => {
   const rawTemp = state.snap.router.tempC;
   const routerTempC =
     typeof rawTemp === "number" && Number.isFinite(rawTemp) && rawTemp > 0 ? Math.round(rawTemp) : 0;
+  const rawAuxTemp = state.snap.router.auxTempC;
+  const auxTempC =
+    typeof rawAuxTemp === "number" && Number.isFinite(rawAuxTemp) && rawAuxTemp > 0 ? Math.round(rawAuxTemp) : 0;
+  const auxTempLabel = state.snap.router.auxTempLabel ?? "";
   const rawPower = state.snap.router.cpuPowerW;
   const powerWatts =
     typeof rawPower === "number" && Number.isFinite(rawPower) && rawPower > 0
@@ -331,6 +337,8 @@ const selectShellTelemetry = (state: TelemetryState): ShellTelemetrySlice => {
   }
   return {
     routerTempC,
+    auxTempC,
+    auxTempLabel,
     powerWatts,
     unreadAlarms,
     freshness: state.snap.freshness,

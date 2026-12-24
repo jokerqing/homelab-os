@@ -232,6 +232,51 @@ export interface OverviewWanSidebarProps {
   onOpenEvents: () => void;
 }
 
+function OverviewTailscalePanel({ ts }: { ts: NetworkSnapshot["tailscale"] }) {
+  const hostLine = [ts.hostName, ts.nodeLanIp ? `(${ts.nodeLanIp})` : ""].filter(Boolean).join(" ");
+  const routesLine = ts.primaryRoutes && ts.primaryRoutes.length > 0 ? ts.primaryRoutes.join(", ") : ts.subnet || "—";
+  const routeBadge = ts.exitNodeOption ? `${routesLine} + Exit Node` : routesLine;
+  const versionLine = ts.relay ? `${ts.version || "-"} (DERP ${ts.relay})` : ts.version || "-";
+  return (
+    <div className="flex flex-col text-[length:var(--u5-fs-sm)]">
+      <div className="flex items-center justify-between gap-3 py-[3px]">
+        <span className="shrink-0 whitespace-nowrap text-[var(--u5-ink-2)]">{tr("运行状态")}</span>
+        <span className={`whitespace-nowrap font-medium ${ts.online ? "text-[var(--u5-ok)]" : "text-[var(--u5-ink-3)]"}`}>
+          {ts.online ? (ts.exitNodeOption ? tr("Exit Node 出口在线") : tr("子网网关在线")) : tr("未启动")}
+        </span>
+      </div>
+      {hostLine && (
+        <div className="flex items-center justify-between gap-3 py-[3px]">
+          <span className="shrink-0 whitespace-nowrap text-[var(--u5-ink-2)]">{tr("节点主机")}</span>
+          <span className="u5-mono truncate text-right font-medium text-[var(--u5-ink)]" title={ts.dnsName || undefined}>
+            {hostLine}
+          </span>
+        </div>
+      )}
+      {ts.ip && (
+        <div className="flex items-center justify-between gap-3 py-[3px]">
+          <span className="shrink-0 whitespace-nowrap text-[var(--u5-ink-2)]">Tailscale IP</span>
+          <span className="u5-mono truncate text-right font-medium text-[var(--u5-ink)]">{ts.ip}</span>
+        </div>
+      )}
+      <div className="flex items-center justify-between gap-3 py-[3px]">
+        <span className="shrink-0 whitespace-nowrap text-[var(--u5-ink-2)]">{tr("宣告路由")}</span>
+        <span className="u5-mono truncate text-right font-medium text-[var(--u5-ink)]">{routeBadge}</span>
+      </div>
+      <div className="flex items-center justify-between gap-3 py-[3px]">
+        <span className="shrink-0 whitespace-nowrap text-[var(--u5-ink-2)]">{tr("节点版本")}</span>
+        <span className="u5-mono truncate text-right font-medium text-[var(--u5-ink)]">{versionLine}</span>
+      </div>
+      <div className="flex items-center justify-between gap-3 py-[3px]">
+        <span className="shrink-0 whitespace-nowrap text-[var(--u5-ink-2)]">{tr("直连 / 中继")}</span>
+        <span className="u5-mono whitespace-nowrap font-medium text-[var(--u5-ink)]">
+          {tr("{0} 直连 / {1} 中继", ts.directPeers ?? 0, ts.relayPeers ?? 0)}
+        </span>
+      </div>
+    </div>
+  );
+}
+
 export function OverviewWanSection({
   snap,
   sidebarTab,
@@ -353,7 +398,8 @@ export function OverviewWanSection({
             <div className="flex items-center justify-between gap-3 py-[3px]">
               <span className="shrink-0 whitespace-nowrap text-[var(--u5-ink-2)]">{tr("温度 / 功耗")}</span>
               <span className="u5-mono whitespace-nowrap font-medium text-[var(--u5-ink)]">
-                {typeof snap.router.tempC === "number" && snap.router.tempC > 0 ? `${Math.round(snap.router.tempC)}°C` : "—"}{" "}
+                {typeof snap.router.tempC === "number" && snap.router.tempC > 0 ? `${Math.round(snap.router.tempC)}°C` : "—"}
+                {typeof snap.router.auxTempC === "number" && snap.router.auxTempC > 0 ? ` / ${Math.round(snap.router.auxTempC)}°C` : ""}{" "}
                 {typeof snap.router.cpuPowerW === "number" ? `${snap.router.cpuPowerW.toFixed(1)} W` : ""}
               </span>
             </div>
@@ -367,32 +413,7 @@ export function OverviewWanSection({
             </div>
           </div>
         ) : (
-          <div className="flex flex-col text-[length:var(--u5-fs-sm)]">
-            <div className="flex items-center justify-between gap-3 py-[3px]">
-              <span className="shrink-0 whitespace-nowrap text-[var(--u5-ink-2)]">{tr("运行状态")}</span>
-              <span className="whitespace-nowrap font-medium text-[var(--u5-ok)]">
-                {snap.tailscale.online ? tr("子网网关在线") : tr("未启动")}
-              </span>
-            </div>
-            <div className="flex items-center justify-between gap-3 py-[3px]">
-              <span className="shrink-0 whitespace-nowrap text-[var(--u5-ink-2)]">{tr("宣告子网")}</span>
-              <span className="u5-mono truncate text-right font-medium text-[var(--u5-ink)]">
-                {snap.tailscale.subnet || "—"}
-              </span>
-            </div>
-            <div className="flex items-center justify-between gap-3 py-[3px]">
-              <span className="shrink-0 whitespace-nowrap text-[var(--u5-ink-2)]">{tr("节点版本")}</span>
-              <span className="u5-mono truncate text-right font-medium text-[var(--u5-ink)]">
-                {snap.tailscale.version || "-"}
-              </span>
-            </div>
-            <div className="flex items-center justify-between gap-3 py-[3px]">
-              <span className="shrink-0 whitespace-nowrap text-[var(--u5-ink-2)]">{tr("直连 / 中继")}</span>
-              <span className="u5-mono whitespace-nowrap font-medium text-[var(--u5-ink)]">
-                {tr("{0} 直连 / {1} 中继", snap.tailscale.directPeers, snap.tailscale.relayPeers)}
-              </span>
-            </div>
-          </div>
+          <OverviewTailscalePanel ts={snap.tailscale} />
         )}
       </section>
 
@@ -488,7 +509,11 @@ export function OverviewWanSection({
           <div className="flex items-center justify-between gap-3 py-[2px]">
             <span className="shrink-0 whitespace-nowrap text-[var(--u5-ink-2)]">Tailscale</span>
             <span className="u5-mono truncate text-right font-medium text-[var(--u5-ink)]">
-              {snap.tailscale.online ? snap.tailscale.subnet || tr("在线") : tr("未连接")}
+              {snap.tailscale.online
+                ? snap.tailscale.exitNodeOption
+                  ? `Exit Node (${snap.tailscale.ip || snap.tailscale.subnet || tr("在线")})`
+                  : snap.tailscale.ip || snap.tailscale.subnet || tr("在线")
+                : tr("未连接")}
             </span>
           </div>
           <div className="flex items-center justify-between gap-3 py-[2px]">

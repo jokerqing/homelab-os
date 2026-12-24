@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"homelab-agent/internal/config"
 	"homelab-agent/internal/sysx"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -13,19 +15,55 @@ import (
 	"time"
 )
 
-func readTailscaleLive() TailscaleTelemetry {
-	out := TailscaleTelemetry{}
+func readTailscaleLive(site *config.SiteConfig) TailscaleTelemetry {
+	var raw []byte
+	var err error
+	nodeLANIP := ""
+	statusURL := ""
+	if site != nil {
+		nodeLANIP = site.TailscaleNodeIP
+		statusURL = site.TailscaleStatusURL
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	raw, err := sysx.Command(ctx, "tailscale", "status", "--json").Output()
-	if err != nil {
-		return out
+	if statusURL != "" {
+		req, reqErr := http.NewRequestWithContext(ctx, http.MethodGet, statusURL, nil)
+		if reqErr != nil {
+			return TailscaleTelemetry{NodeLANIP: nodeLANIP}
+		}
+		client := &http.Client{Timeout: 3 * time.Second}
+		resp, doErr := client.Do(req)
+		if doErr != nil {
+			return TailscaleTelemetry{NodeLANIP: nodeLANIP}
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			return TailscaleTelemetry{NodeLANIP: nodeLANIP}
+		}
+		raw, err = io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	} else {
+		raw, err = sysx.Command(ctx, "tailscale", "status", "--json").Output()
 	}
+	if err != nil {
+		return TailscaleTelemetry{NodeLANIP: nodeLANIP}
+	}
+	return parseTailscaleStatusJSON(raw, nodeLANIP)
+}
+
+func parseTailscaleStatusJSON(raw []byte, nodeLANIP string) TailscaleTelemetry {
+	out := TailscaleTelemetry{NodeLANIP: nodeLANIP}
 	var parsed struct {
 		Version      string `json:"Version"`
 		BackendState string `json:"BackendState"`
 		Self         struct {
-			TailscaleIPs []string `json:"TailscaleIPs"`
+			TailscaleIPs   []string `json:"TailscaleIPs"`
+			HostName       string   `json:"HostName"`
+			DNSName        string   `json:"DNSName"`
+			ExitNode       bool     `json:"ExitNode"`
+			ExitNodeOption bool     `json:"ExitNodeOption"`
+			PrimaryRoutes  []string `json:"PrimaryRoutes"`
+			AllowedIPs     []string `json:"AllowedIPs"`
+			Relay          string   `json:"Relay"`
 		} `json:"Self"`
 		Peer map[string]struct {
 			Online  bool   `json:"Online"`
@@ -37,9 +75,43 @@ func readTailscaleLive() TailscaleTelemetry {
 	}
 	out.Version = parsed.Version
 	out.Online = parsed.BackendState == "Running"
-	if len(parsed.Self.TailscaleIPs) > 0 {
-		out.IP = parsed.Self.TailscaleIPs[0]
+	for _, ip := range parsed.Self.TailscaleIPs {
+		t := strings.TrimSpace(ip)
+		if t != "" && !strings.Contains(t, ":") {
+			out.IP = t
+			break
+		}
 	}
+	if out.IP == "" && len(parsed.Self.TailscaleIPs) > 0 {
+		out.IP = strings.TrimSpace(parsed.Self.TailscaleIPs[0])
+	}
+	out.HostName = strings.TrimSpace(parsed.Self.HostName)
+	out.DNSName = strings.TrimSuffix(strings.TrimSpace(parsed.Self.DNSName), ".")
+	out.ExitNode = parsed.Self.ExitNode
+	out.ExitNodeOption = parsed.Self.ExitNodeOption
+	out.Relay = strings.TrimSpace(parsed.Self.Relay)
+
+	for _, r := range parsed.Self.PrimaryRoutes {
+		if t := strings.TrimSpace(r); t != "" {
+			out.PrimaryRoutes = append(out.PrimaryRoutes, t)
+		}
+	}
+	if len(out.PrimaryRoutes) == 0 {
+		for _, r := range parsed.Self.AllowedIPs {
+			t := strings.TrimSpace(r)
+			if t == "" || strings.HasSuffix(t, "/32") || strings.HasSuffix(t, "/128") {
+				continue
+			}
+			out.PrimaryRoutes = append(out.PrimaryRoutes, t)
+		}
+	}
+	if len(out.PrimaryRoutes) > 0 {
+		out.Subnet = strings.Join(out.PrimaryRoutes, ", ")
+	} else {
+		out.Subnet = out.IP
+	}
+
+	peersTotal := len(parsed.Peer)
 	for _, p := range parsed.Peer {
 		if !p.Online {
 			continue
@@ -50,6 +122,9 @@ func readTailscaleLive() TailscaleTelemetry {
 			out.RelayPeers++
 		}
 	}
+	peersOnline := out.DirectPeers + out.RelayPeers
+	out.PeersOnline = &peersOnline
+	out.PeersTotal = &peersTotal
 	return out
 }
 

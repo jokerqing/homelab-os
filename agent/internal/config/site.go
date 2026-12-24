@@ -77,8 +77,10 @@ type SiteConfig struct {
 	StorageMounts    StorageMountsConfig    `json:"storageMounts,omitempty"`
 	HARecorderDB     string                 `json:"haRecorderDb,omitempty"`
 	HAStorage        string                 `json:"haStorageDir,omitempty"`
-	ProbeTargets     ProbeTargets           `json:"probeTargets,omitempty"`
-	SpeedNodeLabel   string                 `json:"speedNodeLabel,omitempty"`
+	ProbeTargets       ProbeTargets `json:"probeTargets,omitempty"`
+	SpeedNodeLabel     string       `json:"speedNodeLabel,omitempty"`
+	TailscaleStatusURL string       `json:"tailscaleStatusUrl,omitempty"`
+	TailscaleNodeIP    string       `json:"tailscaleNodeIp,omitempty"`
 
 	// EscapeInterface is an out-of-band management port that device restrictions never cover.
 	EscapeInterface string                   `json:"escapeInterface,omitempty"`
@@ -198,6 +200,8 @@ func (s *SiteConfig) normalize() {
 	if s.SpeedNodeLabel == "" {
 		s.SpeedNodeLabel = DefaultSpeedNodeLabel
 	}
+	s.TailscaleStatusURL = strings.TrimSpace(s.TailscaleStatusURL)
+	s.TailscaleNodeIP = strings.TrimSpace(s.TailscaleNodeIP)
 	if strings.TrimSpace(s.ProbeTargets.LocalDNS) == "" {
 		s.ProbeTargets.LocalDNS = "127.0.0.1:53"
 	}

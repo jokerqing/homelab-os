@@ -466,6 +466,8 @@ export interface NetworkSnapshot {
     memUsedGb?: number;
     memTotalGb?: number;
     tempC?: number;
+    auxTempC?: number;
+    auxTempLabel?: string;
     fanRpm?: number;
     fan?: FanTelemetry;
     hardwareIo?: HardwareIOTelemetry;
@@ -559,7 +561,16 @@ export interface NetworkSnapshot {
     online: boolean;
     version: string;
     subnet: string;
+    ip?: string;
+    hostName?: string;
+    dnsName?: string;
+    nodeLanIp?: string;
+    exitNode?: boolean;
+    exitNodeOption?: boolean;
+    primaryRoutes?: string[];
+    relay?: string;
     peersOnline?: number;
+    peersTotal?: number;
     directPeers?: number;
     relayPeers?: number;
     rxMbps?: number;

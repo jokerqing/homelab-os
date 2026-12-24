@@ -182,6 +182,8 @@ export interface LiveTelemetryPayload {
     memTotalGb?: number;
     uptimeSec?: number;
     tempC?: number;
+    auxTempC?: number;
+    auxTempLabel?: string;
     cpuPowerW?: number;
     fan?: FanTelemetry;
     fanRpm?: number;
@@ -350,7 +352,15 @@ export interface LiveTelemetryPayload {
     ip?: string;
     subnet?: string;
     version?: string;
+    hostName?: string;
+    dnsName?: string;
+    nodeLanIp?: string;
+    exitNode?: boolean;
+    exitNodeOption?: boolean;
+    primaryRoutes?: string[];
+    relay?: string;
     peersOnline?: number;
+    peersTotal?: number;
     directPeers?: number;
     relayPeers?: number;
     rxMbps?: number;
@@ -491,6 +501,8 @@ export function createLiveBaseSnapshot(): NetworkSnapshot {
       memUsedGb: undefined,
       memTotalGb: undefined,
       tempC: undefined,
+      auxTempC: undefined,
+      auxTempLabel: undefined,
       powerWatts: undefined,
       wanActive: "WAN1",
       wan1DownMbps: undefined,

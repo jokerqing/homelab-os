@@ -36,3 +36,37 @@ export function LanguageSetting({ compact }: { compact: boolean }) {
     </div>
   );
 }
+
+export function LanguageToggleButton({ variant = "topbar" }: { variant?: "topbar" | "glass" }) {
+  const lang = currentLang();
+  const toggle = () => {
+    const next: LangPreference = lang === "zh" ? "en" : "zh";
+    if (saveLangPreference(next)) window.location.reload();
+  };
+  if (variant === "glass") {
+    return (
+      <button
+        type="button"
+        onClick={toggle}
+        title={tr("切换中英文")}
+        aria-label={tr("切换中英文")}
+        className="text-[length:var(--u5-fs-xs)] font-semibold tracking-tight text-[var(--u5-ink)]"
+      >
+        {lang === "zh" ? "EN" : "中文"}
+      </button>
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={toggle}
+      title={tr("切换中英文")}
+      aria-label={tr("切换中英文")}
+      className="inline-flex h-7 items-center gap-1 rounded-full border border-[var(--u5-hairline)] bg-[var(--u5-subtle)] px-2.5 text-[length:var(--u5-fs-xs)] font-semibold text-[var(--u5-ink-2)] transition-colors hover:bg-[var(--u5-hover)] hover:text-[var(--u5-ink)]"
+    >
+      <span className={lang === "zh" ? "text-[var(--u5-blue)]" : "text-[var(--u5-ink-3)]"}>{"中文"}</span>
+      <span className="text-[var(--u5-ink-3)]">/</span>
+      <span className={lang === "en" ? "text-[var(--u5-blue)]" : "text-[var(--u5-ink-3)]"}>EN</span>
+    </button>
+  );
+}

@@ -23,6 +23,7 @@ import { useCompactLayout } from "../../hooks/useCompactLayout";
 import { useShellTelemetry } from "../../store/telemetryStore";
 import { GlobalSearch, type SearchTarget } from "../GlobalSearch";
 import { HomeLabBrandH } from "./UniFiPrimitives";
+import { LanguageToggleButton } from "../../features/settings/LanguageSetting";
 
 export type V5Module =
   | "overview"
@@ -95,6 +96,79 @@ function HalfMoonIcon({ size = 15 }: { size?: number }) {
       <circle cx="10" cy="10" r="7.5" stroke="currentColor" strokeWidth="1.6" />
       <path d="M10 2.5A7.5 7.5 0 0 1 10 17.5Z" fill="currentColor" />
     </svg>
+  );
+}
+
+function formatAuxTempLabel(raw?: string): string {
+  const label = (raw ?? "").trim();
+  if (!label) return tr("旁路由");
+  if (/路由|bypass|host|pve/i.test(label)) return label;
+  return tr("{0} 旁路由", label);
+}
+
+function DesktopLeftRail({
+  activeModule,
+  onSelectModule,
+}: {
+  activeModule: V5Module;
+  onSelectModule: (mod: V5Module) => void;
+}) {
+  return (
+    <aside className="u5-rail hidden md:flex" aria-label={tr("主导航")}>
+      {RAIL_PRIMARY.map((item) => {
+        const Icon = item.icon;
+        const on = activeModule === item.id;
+        return (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => onSelectModule(item.id)}
+            title={item.label}
+            aria-label={item.label}
+            aria-current={on ? "page" : undefined}
+            className={`u5-rail-btn ${on ? "on" : ""}`}
+          >
+            <Icon size={18} strokeWidth={1.75} variant={on ? "fill" : "outline"} className="shrink-0" />
+            <span className="truncate">{item.label}</span>
+          </button>
+        );
+      })}
+
+      <div className="u5-rail-sep" />
+
+      {RAIL_SERVICES.map((item) => {
+        const Icon = item.icon;
+        const on = activeModule === item.id;
+        return (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => onSelectModule(item.id)}
+            title={item.label}
+            aria-label={item.label}
+            aria-current={on ? "page" : undefined}
+            className={`u5-rail-btn ${on ? "on" : ""}`}
+          >
+            <Icon size={18} strokeWidth={1.75} variant={on ? "fill" : "outline"} className="shrink-0" />
+            <span className="truncate">{item.label}</span>
+          </button>
+        );
+      })}
+
+      <div className="flex-1" />
+
+      <button
+        type="button"
+        onClick={() => onSelectModule("settings")}
+        title={tr("网关设置")}
+        aria-label={tr("网关设置")}
+        aria-current={activeModule === "settings" ? "page" : undefined}
+        className={`u5-rail-btn ${activeModule === "settings" ? "on" : ""}`}
+      >
+        <IconSettings size={18} strokeWidth={1.75} variant={activeModule === "settings" ? "fill" : "outline"} className="shrink-0" />
+        <span className="truncate">{tr("网关设置")}</span>
+      </button>
+    </aside>
   );
 }
 
@@ -178,11 +252,18 @@ export function UniFiShell({
   }, [compact]);
 
   const rawTempC = snap ? snap.router.tempC : shellTelemetry.routerTempC;
+  const rawAuxTempC = snap ? snap.router.auxTempC : shellTelemetry.auxTempC;
+  const rawAuxTempLabel = snap ? snap.router.auxTempLabel : shellTelemetry.auxTempLabel;
   const rawPowerW = snap ? snap.router.cpuPowerW : shellTelemetry.powerWatts;
   const tempStr =
     typeof rawTempC === "number" && Number.isFinite(rawTempC) && rawTempC > 0
       ? `${Math.round(rawTempC)}°C`
       : "";
+  const auxTempStr =
+    typeof rawAuxTempC === "number" && Number.isFinite(rawAuxTempC) && rawAuxTempC > 0
+      ? `${Math.round(rawAuxTempC)}°C`
+      : "";
+  const auxTempText = formatAuxTempLabel(rawAuxTempLabel);
   const powerStr =
     typeof rawPowerW === "number" && Number.isFinite(rawPowerW) && rawPowerW > 0
       ? `${rawPowerW.toFixed(1)}W`
@@ -242,15 +323,27 @@ export function UniFiShell({
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5 pr-3">
-          {(tempStr || powerStr) && (
+          {(tempStr || auxTempStr || powerStr) && (
             <button
               type="button"
               onClick={() => onSelectModule("hardware")}
-              className="u5-mono mr-1.5 hidden items-center gap-1.5 text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)] transition-colors hover:text-[var(--u5-ink)] lg:inline-flex"
+              className="u5-mono mr-1.5 hidden items-center gap-2 rounded-full border border-[var(--u5-hairline)] bg-[var(--u5-subtle)] px-2.5 py-1 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)] transition-colors hover:bg-[var(--u5-hover)] hover:text-[var(--u5-ink)] md:inline-flex"
               title={tr("查看硬件与温控")}
             >
-              {tempStr && <span>{tempStr}</span>}
-              {powerStr && <span>{powerStr}</span>}
+              {tempStr && (
+                <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                  <span className="text-[var(--u5-ink-3)]">{tr("主路由")}</span>
+                  <span className="font-semibold text-[var(--u5-ink)]">{tempStr}</span>
+                </span>
+              )}
+              {tempStr && auxTempStr && <span className="h-3 w-px bg-[var(--u5-hairline)]" aria-hidden="true" />}
+              {auxTempStr && (
+                <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                  <span className="text-[var(--u5-ink-3)]">{auxTempText}</span>
+                  <span className="font-semibold text-[var(--u5-ink)]">{auxTempStr}</span>
+                </span>
+              )}
+              {powerStr && <span className="hidden text-[var(--u5-ink-3)] xl:inline">{powerStr}</span>}
             </button>
           )}
 
@@ -265,6 +358,8 @@ export function UniFiShell({
           >
             {live ? <IconPause size={14} variant="outline" /> : <IconPlay size={14} variant="fill" />}
           </button>
+
+          <LanguageToggleButton variant="topbar" />
 
           <button
             type="button"
@@ -306,62 +401,9 @@ export function UniFiShell({
         </div>
       )}
 
-      {/* ==================== SHELL BODY (Desktop 50px Left Rail + Fluid Main Workspace) ==================== */}
+      {/* ==================== SHELL BODY (Desktop Left Rail + Fluid Main Workspace) ==================== */}
       <div className={`flex w-full ${compact ? "min-h-dvh" : "min-h-0 flex-1 overflow-hidden"}`}>
-        {!compact && (
-        <aside className="u5-rail hidden md:flex" aria-label={tr("主导航")}>
-          {RAIL_PRIMARY.map((item) => {
-            const Icon = item.icon;
-            const on = activeModule === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => onSelectModule(item.id)}
-                title={item.label}
-                aria-label={item.label}
-                aria-current={on ? "page" : undefined}
-                className={`u5-rail-btn ${on ? "on" : ""}`}
-              >
-                <Icon size={18} strokeWidth={1.75} variant={on ? "fill" : "outline"} />
-              </button>
-            );
-          })}
-
-          <div className="u5-rail-sep" />
-
-          {RAIL_SERVICES.map((item) => {
-            const Icon = item.icon;
-            const on = activeModule === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => onSelectModule(item.id)}
-                title={item.label}
-                aria-label={item.label}
-                aria-current={on ? "page" : undefined}
-                className={`u5-rail-btn ${on ? "on" : ""}`}
-              >
-                <Icon size={18} strokeWidth={1.75} variant={on ? "fill" : "outline"} />
-              </button>
-            );
-          })}
-
-          <div className="flex-1" />
-
-          <button
-            type="button"
-            onClick={() => onSelectModule("settings")}
-            title={tr("网关设置")}
-            aria-label={tr("网关设置")}
-            aria-current={activeModule === "settings" ? "page" : undefined}
-            className={`u5-rail-btn ${activeModule === "settings" ? "on" : ""}`}
-          >
-            <IconSettings size={18} strokeWidth={1.75} variant={activeModule === "settings" ? "fill" : "outline"} />
-          </button>
-        </aside>
-        )}
+        {!compact && <DesktopLeftRail activeModule={activeModule} onSelectModule={onSelectModule} />}
 
         {compact ? (
           <main

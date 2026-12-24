@@ -31,6 +31,52 @@ test("desktop keeps its header, mobile keeps navigation, and scrolling stays nat
   assert.doesNotMatch(home, /class="u5-m-dock-wrap /);
   assert.match(home, /aria-label="主导航"/);
   assert.match(home, /aria-label="模块页面"/);
+  assert.match(home, /aria-label="切换中英文"/);
+  assert.match(home, /<span class="truncate">网络概览<\/span>/);
+  assert.match(home, /<span class="truncate">网关设置<\/span>/);
+
+  const dualTempSnap = mergeLiveTelemetry(snap, {
+    timestamp: 3000,
+    system: { host: "gw", osVersion: "RouterOS", tempC: 53, auxTempC: 47, auxTempLabel: "88.2" },
+    ports: [],
+    clients: [],
+    tailscale: {
+      online: true,
+      ip: "100.64.0.10",
+      subnet: "192.0.2.0/24",
+      version: "1.106.4-test",
+      hostName: "gw-exit",
+      dnsName: "gw-exit.example.ts.net",
+      nodeLanIp: "198.51.100.16",
+      exitNodeOption: true,
+      primaryRoutes: ["192.0.2.0/24"],
+      relay: "example-derp",
+      peersOnline: 2,
+      peersTotal: 3,
+      directPeers: 1,
+      relayPeers: 1,
+    },
+  });
+  assert.equal(dualTempSnap.router.auxTempC, 47);
+  assert.equal(dualTempSnap.router.auxTempLabel, "88.2");
+  assert.equal(dualTempSnap.tailscale.exitNodeOption, true);
+  assert.equal(dualTempSnap.tailscale.ip, "100.64.0.10");
+  assert.equal(dualTempSnap.tailscale.nodeLanIp, "198.51.100.16");
+  assert.equal(dualTempSnap.tailscale.peersTotal, 3);
+  const dualHome = renderToStaticMarkup(createElement(UniFiShell, {
+    snap: dualTempSnap,
+    activeModule: "overview",
+    tabs: [{ id: "overview", label: "概览" }],
+    activeTab: "overview",
+    onSelectModule: () => {},
+    onSelectTab: () => {},
+    onSearchGo: () => {},
+    children: "正文",
+  }));
+  assert.match(dualHome, /主路由/);
+  assert.match(dualHome, /53°C/);
+  assert.match(dualHome, /88\.2 旁路由/);
+  assert.match(dualHome, /47°C/);
   const css = readFileSync(new URL("../src/index.css", import.meta.url), "utf8");
   assert.match(css, /\*\s*\{\s*scrollbar-width: none/);
   assert.match(css, /\*::-webkit-scrollbar\s*\{\s*display: none/);

@@ -450,9 +450,27 @@ func (a *Agent) refreshAsyncMetrics() {
 	go func() {
 		defer recoverTask("async.host")
 		defer wg.Done()
-		ts = readTailscaleLive()
+		site := a.siteConfig()
+		ts = readTailscaleLive(site)
 		if a.sub.ros != nil {
 			_, sqm, svcs = a.sub.ros.SystemSnapshot(a.agentBaseContext())
+			if ts.Online || site.TailscaleStatusURL != "" {
+				hasTS := false
+				for _, svc := range svcs {
+					if svc.ID == "tailscale" {
+						hasTS = true
+						break
+					}
+				}
+				if !hasTS {
+					svcs = append(svcs, HostServiceTelemetry{
+						ID:      "tailscale",
+						Name:    "Tailscale 外网救援",
+						Running: ts.Online,
+						Enabled: true,
+					})
+				}
+			}
 		} else {
 			svcs = readHostServices()
 			sqm = readSQMConfig()

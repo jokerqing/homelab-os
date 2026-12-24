@@ -22,6 +22,7 @@ type RouterOSConfig struct {
 	CAFile             string             `json:"caFile,omitempty"`
 	InsecureSkipVerify bool               `json:"insecureSkipVerify,omitempty"`
 	CPUModel           string             `json:"cpuModel,omitempty"`
+	AuxTempLabel       string             `json:"auxTempLabel,omitempty"`
 	WANInterfaces      []string           `json:"wanInterfaces,omitempty"`
 	WANLabels          map[string]string  `json:"wanLabels,omitempty"`
 	LANInterfaces      []string           `json:"lanInterfaces,omitempty"`
@@ -37,6 +38,7 @@ func (s *SiteConfig) normalizeRouterOS() {
 	rc.PasswordEnv = strings.TrimSpace(rc.PasswordEnv)
 	rc.CAFile = strings.TrimSpace(rc.CAFile)
 	rc.CPUModel = strings.TrimSpace(rc.CPUModel)
+	rc.AuxTempLabel = strings.TrimSpace(rc.AuxTempLabel)
 
 	cleanList := func(in []string) []string {
 		if len(in) == 0 {

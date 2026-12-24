@@ -154,6 +154,8 @@ export function mergeLiveTelemetry(
     memUsedGb: finiteNum(sys.memUsedGb),
     memTotalGb: typeof sys.memTotalGb === "number" && Number.isFinite(sys.memTotalGb) && sys.memTotalGb > 0 ? sys.memTotalGb : undefined,
     tempC: typeof sys.tempC === "number" && Number.isFinite(sys.tempC) && sys.tempC > 0 ? sys.tempC : undefined,
+    auxTempC: typeof sys.auxTempC === "number" && Number.isFinite(sys.auxTempC) && sys.auxTempC > 0 ? sys.auxTempC : undefined,
+    auxTempLabel: cleanStr(sys.auxTempLabel) || undefined,
     fanRpm: sys.fan?.available === false ? undefined : finiteNum(sys.fanRpm) ?? finiteNum(sys.fan?.rpm),
     fan: sys.fan,
     hardwareIo: sys.hardwareIo,
@@ -539,13 +541,25 @@ export function mergeLiveTelemetry(
     typeof tailscaleRaw?.version === "string" && tailscaleRaw.version
       ? `v${tailscaleRaw.version.replace(/^v/i, "").split("-")[0]}`
       : "--";
+  const tsRoutes = Array.isArray(tailscaleRaw?.primaryRoutes)
+    ? tailscaleRaw.primaryRoutes.filter((r): r is string => typeof r === "string" && r.trim().length > 0).map((r) => r.trim())
+    : undefined;
   const nextTailscale = reuseObjectIfEqual(
     base.tailscale,
     {
       online: Boolean(tailscaleRaw?.online),
       version: cleanTailscaleVersion,
       subnet: typeof tailscaleRaw?.subnet === "string" ? tailscaleRaw.subnet : "",
+      ip: cleanStr(tailscaleRaw?.ip) || undefined,
+      hostName: cleanStr(tailscaleRaw?.hostName) || undefined,
+      dnsName: cleanStr(tailscaleRaw?.dnsName) || undefined,
+      nodeLanIp: cleanStr(tailscaleRaw?.nodeLanIp) || undefined,
+      exitNode: tailscaleRaw?.exitNode === true ? true : undefined,
+      exitNodeOption: tailscaleRaw?.exitNodeOption === true ? true : undefined,
+      primaryRoutes: tsRoutes && tsRoutes.length > 0 ? tsRoutes : undefined,
+      relay: cleanStr(tailscaleRaw?.relay) || undefined,
       peersOnline: finiteNum(tailscaleRaw?.peersOnline),
+      peersTotal: finiteNum(tailscaleRaw?.peersTotal),
       directPeers: finiteNum(tailscaleRaw?.directPeers),
       relayPeers: finiteNum(tailscaleRaw?.relayPeers),
       rxMbps: finiteNum(tailscaleRaw?.rxMbps),

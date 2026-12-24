@@ -25,6 +25,7 @@ import {
 import { FreshnessBadge, IspHealthBar, type OverviewChartSeries } from "./OverviewWanSection";
 import { OverviewDualWanSummary } from "./OverviewDualWanCards";
 import { MobileActiveClientsSection, type SignalDot } from "./OverviewClientsSection";
+import { LanguageToggleButton } from "../settings/LanguageSetting";
 
 export interface OverviewMobileProps {
   snap: NetworkSnapshot;
@@ -128,6 +129,7 @@ export function OverviewMobile({
         </div>
 
         <div className="u5-glass-pill">
+          <LanguageToggleButton variant="glass" />
           <button
             type="button"
             onClick={() => window.dispatchEvent(new CustomEvent("homelab:open-search"))}
@@ -282,10 +284,14 @@ export function OverviewMobile({
             <ChevronRight size={14} className="text-[var(--u5-ink-3)]" />
           </span>
         </button>
-        <div className="flex min-h-[48px] items-center justify-between px-4 py-2.5">
-          <span className="text-[var(--u5-ink)]">Tailscale</span>
-          <span className={`u5-mono text-[length:var(--u5-fs-base)] ${snap.tailscale.online ? "text-[var(--u5-ok)]" : "text-[var(--u5-ink-3)]"}`}>
-            {snap.tailscale.online ? snap.tailscale.subnet || tr("在线") : tr("离线")}
+        <div className="flex min-h-[48px] items-center justify-between gap-3 px-4 py-2.5">
+          <span className="shrink-0 text-[var(--u5-ink)]">Tailscale</span>
+          <span className={`u5-mono truncate text-right text-[length:var(--u5-fs-base)] ${snap.tailscale.online ? "text-[var(--u5-ok)]" : "text-[var(--u5-ink-3)]"}`}>
+            {snap.tailscale.online
+              ? snap.tailscale.exitNodeOption
+                ? `Exit Node (${snap.tailscale.ip || snap.tailscale.subnet || tr("在线")})`
+                : snap.tailscale.ip || snap.tailscale.subnet || tr("在线")
+              : tr("离线")}
           </span>
         </div>
         <button type="button" onClick={onOpenHardware} className="flex min-h-[48px] w-full items-center justify-between px-4 py-2.5 text-left active:bg-[var(--u5-hover)]">
@@ -297,6 +303,7 @@ export function OverviewMobile({
                 ? `${snap.router.memUsedGb.toFixed(1)}/${snap.router.memTotalGb.toFixed(0)}G`
                 : "—"}
               {typeof snap.router.tempC === "number" && snap.router.tempC > 0 ? `  ${Math.round(snap.router.tempC)}°C` : ""}
+              {typeof snap.router.auxTempC === "number" && snap.router.auxTempC > 0 ? ` / ${Math.round(snap.router.auxTempC)}°C` : ""}
             </span>
             <ChevronRight size={14} className="text-[var(--u5-ink-3)]" />
           </span>

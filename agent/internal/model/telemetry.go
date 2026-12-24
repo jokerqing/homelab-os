@@ -139,6 +139,8 @@ type SystemTelemetry struct {
 	MemTotalGB     *float64             `json:"memTotalGb"`
 	UptimeSec      int64                `json:"uptimeSec"`
 	TempC          *float64             `json:"tempC"`
+	AuxTempC       *float64             `json:"auxTempC,omitempty"`
+	AuxTempLabel   string               `json:"auxTempLabel,omitempty"`
 	CPUPowerW      *float64             `json:"cpuPowerW,omitempty"`
 	Load1          *float64             `json:"load1"`
 	LanIP          string               `json:"lanIp,omitempty"`
@@ -285,11 +287,21 @@ type MihomoTelemetry struct {
 }
 
 type TailscaleTelemetry struct {
-	Online      bool   `json:"online"`
-	IP          string `json:"ip"`
-	Version     string `json:"version"`
-	DirectPeers int    `json:"directPeers"`
-	RelayPeers  int    `json:"relayPeers"`
+	Online         bool     `json:"online"`
+	IP             string   `json:"ip"`
+	Subnet         string   `json:"subnet,omitempty"`
+	Version        string   `json:"version"`
+	HostName       string   `json:"hostName,omitempty"`
+	DNSName        string   `json:"dnsName,omitempty"`
+	NodeLANIP      string   `json:"nodeLanIp,omitempty"`
+	ExitNode       bool     `json:"exitNode,omitempty"`
+	ExitNodeOption bool     `json:"exitNodeOption,omitempty"`
+	PrimaryRoutes  []string `json:"primaryRoutes,omitempty"`
+	Relay          string   `json:"relay,omitempty"`
+	PeersOnline    *int     `json:"peersOnline,omitempty"`
+	PeersTotal     *int     `json:"peersTotal,omitempty"`
+	DirectPeers    int      `json:"directPeers"`
+	RelayPeers     int      `json:"relayPeers"`
 }
 
 type HostServiceTelemetry struct {

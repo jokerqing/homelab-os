@@ -2459,7 +2459,7 @@ fi
 	rhcPrependPATH(t, binDir)
 
 	// --- collect_services.go ---
-	ts := readTailscaleLive()
+	ts := readTailscaleLive(nil)
 	if !ts.Online || ts.Version != "1.78.0" || ts.DirectPeers != 1 || ts.RelayPeers != 1 {
 		t.Fatalf("readTailscaleLive: %+v", ts)
 	}

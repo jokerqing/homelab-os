@@ -93,6 +93,8 @@ func (a *Agent) readSystem(conntrackTotal int) SystemTelemetry {
 			v := conntrackTotal
 			sys.ConntrackCount = &v
 		}
+		sys.AuxTempC = readCPUTempCPtr("/sys/class/thermal/thermal_zone*")
+		sys.AuxTempLabel = a.siteConfig().RouterOS.AuxTempLabel
 		sys.WanAddress = a.rates.wanAddress.Load().Current(sys.WanIP, time.Now())
 		a.rates.mu.Lock()
 		sys.WanLatencyMs, sys.WanHopMs = a.rates.wanLatencies(time.Now())
