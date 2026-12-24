@@ -87,8 +87,9 @@ type SiteConfig struct {
 	Containers      map[string]ContainerInfo `json:"containers,omitempty"`
 	Autopilot       AutopilotConfig          `json:"autopilot,omitempty"`
 	SpeedTest       SpeedTestConfig          `json:"speedTest,omitempty"`
-	ProxyView       ProxyViewConfig          `json:"proxyView,omitempty"`
-	RouterOS        RouterOSConfig           `json:"routeros,omitempty"`
+	ProxyView       ProxyViewConfig        `json:"proxyView,omitempty"`
+	RouterOS        RouterOSConfig         `json:"routeros,omitempty"`
+	LinkTopology    SiteLinkTopologyConfig `json:"linkTopology,omitempty"`
 
 	// Fail-closed corruption markers populated when site.json exists on disk
 	// but fails to read or parse. Never serialized.
@@ -277,6 +278,7 @@ func (s *SiteConfig) normalize() {
 	}
 	s.normalizeStorage()
 	s.normalizeRouterOS()
+	s.LinkTopology.normalize()
 	// Longer keys match before shorter substrings (e.g. "master-bath" before "master").
 	sort.Slice(s.roomKeysSorted, func(i, j int) bool {
 		if len(s.roomKeysSorted[i]) != len(s.roomKeysSorted[j]) {

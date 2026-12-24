@@ -25,6 +25,27 @@ test("URL router round-trips every module, sub-tab, client detail, policy MAC an
   });
   assert.equal(buildRouteUrl({ module: "topology", tab: "floorplan", clientId: null, policyMac: "" }), "/topology?tab=floorplan");
 
+  assert.deepEqual(parseRouteFromUrl("/links", "", ""), {
+    module: "links",
+    tab: "globe",
+    clientId: null,
+    policyMac: "",
+  });
+  assert.deepEqual(parseRouteFromUrl("/links", "?tab=matrix", ""), {
+    module: "links",
+    tab: "matrix",
+    clientId: null,
+    policyMac: "",
+  });
+  assert.deepEqual(parseRouteFromUrl("/links", "?tab=probe", ""), {
+    module: "links",
+    tab: "probe",
+    clientId: null,
+    policyMac: "",
+  });
+  assert.equal(buildRouteUrl({ module: "links", tab: "matrix", clientId: null, policyMac: "" }), "/links?tab=matrix");
+  assert.equal(buildRouteUrl({ module: "links", tab: "globe", clientId: null, policyMac: "" }), "/links");
+
   assert.deepEqual(parseRouteFromUrl("/hardware", "?tab=radio", ""), {
     module: "hardware",
     tab: "radio",

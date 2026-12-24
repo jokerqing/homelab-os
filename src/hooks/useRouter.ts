@@ -11,6 +11,7 @@ import type { TopologySubTab } from "../components/v5/TopologyV5";
 import type { ClientsSubTab } from "../components/v5/ClientsV5";
 import type { HardwareSubTab } from "../components/v5/HardwareRadioV5";
 import type { ProxySubTab } from "../components/v5/ProxyV5";
+import type { LinkTopologySubTab } from "../components/v5/LinkTopologyV5";
 import type { PolicySubTab } from "../components/v5/PolicyV5";
 import type { SpeedMode } from "../components/v5/SpeedV5";
 import type { SettingKey } from "../features/settings/SettingsNavConfig";
@@ -31,6 +32,7 @@ const VALID_MODULES: readonly V5Module[] = [
   "hardware",
   "timeline",
   "proxy",
+  "links",
   "policy",
   "console",
   "speed",
@@ -46,6 +48,7 @@ const DEFAULT_TABS: Record<V5Module, string> = {
   hardware: "ports",
   timeline: "main",
   proxy: "overview",
+  links: "globe",
   policy: "zones",
   console: "main",
   speed: "wan",
@@ -61,6 +64,7 @@ const VALID_TABS: Record<V5Module, readonly string[]> = {
   hardware: ["ports", "radio"] satisfies readonly HardwareSubTab[],
   timeline: ["main"],
   proxy: ["overview", "policy", "flows"] satisfies readonly ProxySubTab[],
+  links: ["globe", "matrix", "probe"] satisfies readonly LinkTopologySubTab[],
   policy: ["zones", "unified", "device"] satisfies readonly PolicySubTab[],
   console: ["main"],
   speed: ["wan", "lan", "proxy"] satisfies readonly SpeedMode[],

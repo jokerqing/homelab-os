@@ -25,6 +25,7 @@ import type { TopologySubTab } from "./components/v5/TopologyV5";
 import type { ClientsSubTab } from "./components/v5/ClientsV5";
 import type { HardwareSubTab } from "./components/v5/HardwareRadioV5";
 import type { ProxySubTab } from "./components/v5/ProxyV5";
+import type { LinkTopologySubTab } from "./components/v5/LinkTopologyV5";
 import type { PolicySubTab } from "./components/v5/PolicyV5";
 import type { SpeedMode } from "./components/v5/SpeedV5";
 import type { DockerV5Props } from "./components/v5/DockerDriveV5";
@@ -45,6 +46,7 @@ const loadClients = () => import("./components/v5/ClientsV5");
 const loadHardware = () => import("./components/v5/HardwareRadioV5");
 const loadTimeline = () => import("./features/timeline/TimelineView");
 const loadProxy = () => import("./components/v5/ProxyV5");
+const loadLinks = () => import("./components/v5/LinkTopologyV5");
 const loadPolicy = () => import("./components/v5/PolicyV5");
 const loadConsole = () => import("./components/v5/MobileConsoleV6");
 const loadSpeed = () => import("./components/v5/SpeedV5");
@@ -59,6 +61,7 @@ const MODULE_PRELOADERS: Record<V5Module, () => Promise<unknown>> = {
   hardware: loadHardware,
   timeline: loadTimeline,
   proxy: loadProxy,
+  links: loadLinks,
   policy: loadPolicy,
   console: loadConsole,
   speed: loadSpeed,
@@ -73,6 +76,7 @@ const ClientsV5 = lazy(() => loadClients().then((m) => ({ default: m.ClientsV5 }
 const HardwareRadioV5 = lazy(() => loadHardware().then((m) => ({ default: m.HardwareRadioV5 })));
 const TimelineView = lazy(() => loadTimeline().then((m) => ({ default: m.TimelineView })));
 const ProxyV5 = lazy(() => loadProxy().then((m) => ({ default: m.ProxyV5 })));
+const LinkTopologyV5 = lazy(() => loadLinks().then((m) => ({ default: m.LinkTopologyV5 })));
 const PolicyV5 = lazy(() => loadPolicy().then((m) => ({ default: m.PolicyV5 })));
 const MobileConsoleV6 = lazy(() => loadConsole().then((m) => ({ default: m.MobileConsoleV6 })));
 const SpeedV5 = lazy(() => loadSpeed().then((m) => ({ default: m.SpeedV5 })));
@@ -99,6 +103,11 @@ const MODULE_TABS: Record<V5Module, TopTabItem[]> = {
     { id: "overview", label: tr("全球流向") },
     { id: "policy", label: tr("分流策略") },
     { id: "flows", label: tr("实时连接") },
+  ],
+  links: [
+    { id: "globe", label: tr("全球地球") },
+    { id: "matrix", label: tr("延迟矩阵") },
+    { id: "probe", label: tr("探测台") },
   ],
   policy: [
     { id: "zones", label: tr("安全域矩阵") },
@@ -268,6 +277,13 @@ const ActiveModuleView = memo(function ActiveModuleView({
             const ok = await keepPageFor(closeLiveMihomoConnection(id));
             if (ok) await telemetryStore.refreshNow(true);
           }}
+        />
+      );
+    case "links":
+      return (
+        <LinkTopologyV5
+          subTab={route.tab as LinkTopologySubTab}
+          onSubTabChange={(t) => onSelectTab(t)}
         />
       );
     case "policy":

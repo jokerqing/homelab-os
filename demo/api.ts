@@ -2,6 +2,7 @@ import * as analytics from "./analytics.ts";
 import { toast } from "./badge.ts";
 import * as floorplan from "./floorplan.ts";
 import * as history from "./history.ts";
+import { demoLinkProbe, demoLinkTopology } from "./linkTopology.ts";
 import { APS, OPERATOR, byMac, devices, online, setMode, state, type Policy } from "./home.ts";
 import { LANES, closeFlows, leafOf, measure, proxies, regionName, select } from "./proxy.ts";
 import { addSpeedRun, clearSpeedRuns, lastSpeedRun, speedRuns } from "./speed.ts";
@@ -469,6 +470,7 @@ const GET: Record<string, Handler> = {
   "tools/storage/usage": ({ q }) => ({ cached: true, result: tools.usage(q.get("root"), q.get("path")) }),
   "tools/storage/wake": () => tools.wakes,
   services: listDemoServices,
+  "link-topology": () => demoLinkTopology(),
   tokens: demoTokensSnapshot,
   "mcp/config": () => ({ ok: true, authEnabled: true, authLocked: false, mcpEnabled: true, corrupt: false }),
   "ai/overview": () => ({ ok: true, overview: { host: "HomeLab Demo", wanOnline: true, onlineDevices: devices.length, totalDevices: devices.length, registeredServices: demoServices.length } }),
@@ -519,6 +521,7 @@ const POST: Record<string, Handler> = {
     item.revision += 1;
     return { ok: true, service: resolveDemoService(item) };
   },
+  "link-topology/probe": ({ body }) => demoLinkProbe(body),
 };
 const DELETE: Record<string, Handler> = { "speed-history": ({ q }) => clearSpeedRuns(q) };
 

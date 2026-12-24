@@ -177,3 +177,71 @@ test("dual-WAN speedtest target matching and live title follow the selected WAN 
     "自动优选节点",
   );
 });
+
+test("link topology globe math, matrix, probe, and left-rail entry render cleanly", async (t) => {
+  const vite = await createServer({
+    configFile: false, appType: "custom", optimizeDeps: { noDiscovery: true }, esbuild: { jsx: "automatic" },
+    server: { middlewareMode: true, watch: null, hmr: false, ws: false },
+  });
+  t.after(() => vite.close());
+  const { getWorldCoastlineRings, projectPoint, sampleArc3D, layoutCityLabels } = await vite.ssrLoadModule("/src/features/links/globeMath.ts");
+  const { UniFiShell } = await vite.ssrLoadModule("/src/components/v5/UniFiShell.tsx");
+  const { LinkTopologyV5 } = await vite.ssrLoadModule("/src/components/v5/LinkTopologyV5.tsx");
+  const { demoLinkTopology } = await vite.ssrLoadModule("/demo/linkTopology.ts");
+
+  const rings = getWorldCoastlineRings();
+  assert.ok(rings.length > 50, "parses world coastline polygons from trafficMap.ts");
+  const front = projectPoint(25, 120, 25, 120, 200, 400, 300);
+  const back = projectPoint(25, -60, 25, 120, 200, 400, 300);
+  assert.ok(front.visible && Math.abs(front.x - 400) < 0.01 && Math.abs(front.y - 300) < 0.01);
+  assert.ok(!back.visible);
+  const arc = sampleArc3D(28.23, 112.94, 34.05, -118.24, 1, 20);
+  assert.equal(arc.length, 21);
+  assert.ok(arc[10].alt > 1.05, "great-circle arc lifts above globe surface");
+  const placed = layoutCityLabels([
+    { id: "a", x: 100, y: 100, width: 64, height: 24 },
+    { id: "b", x: 104, y: 102, width: 64, height: 24 },
+  ]);
+  assert.ok(Math.hypot(placed[0].x - placed[1].x, placed[0].y - placed[1].y) >= 18);
+
+  const shellHtml = renderToStaticMarkup(createElement(UniFiShell, {
+    snap: createLiveBaseSnapshot(),
+    activeModule: "links",
+    tabs: [{ id: "globe", label: "全球地球" }],
+    activeTab: "globe",
+    onSelectModule: () => {},
+    onSelectTab: () => {},
+    onSearchGo: () => {},
+    children: "body",
+  }));
+  assert.match(shellHtml, /<span class="truncate">链路拓扑<\/span>/);
+
+  const topoData = demoLinkTopology();
+  const globeHtml = renderToStaticMarkup(createElement(LinkTopologyV5, {
+    subTab: "globe",
+    onSubTabChange: () => {},
+    initialData: topoData,
+  }));
+  assert.match(globeHtml, /全球骨干链路地球视图/);
+  assert.match(globeHtml, /专线直连/);
+  assert.match(globeHtml, /隧道干线/);
+
+  const matrixHtml = renderToStaticMarkup(createElement(LinkTopologyV5, {
+    subTab: "matrix",
+    onSubTabChange: () => {},
+    initialData: topoData,
+  }));
+  assert.match(matrixHtml, /同地区多线路横向对比/);
+  assert.match(matrixHtml, /节点与出口分段延迟矩阵/);
+  assert.match(matrixHtml, /HK IX Relay/);
+
+  const probeHtml = renderToStaticMarkup(createElement(LinkTopologyV5, {
+    subTab: "probe",
+    onSubTabChange: () => {},
+    initialData: topoData,
+  }));
+  assert.match(probeHtml, /快捷链路/);
+  assert.match(probeHtml, /分段诊断/);
+  assert.match(probeHtml, /路由追踪/);
+  assert.match(probeHtml, /代理端到端/);
+});

@@ -12,6 +12,7 @@ import {
   IconHardDrive as HardDrive,
   IconTimeMachine as TimeMachine,
   IconRadio as Radio,
+  IconRoute as RouteIcon,
   IconSearch as Search,
   IconSettings as Settings,
   IconShieldCheck as ShieldCheck,
@@ -43,6 +44,7 @@ export type ConsoleDestination =
   | "radio"
   | "policy-device"
   | "policy-zones"
+  | "links"
   | "timeline"
   | "docker"
   | "drive"
@@ -198,6 +200,12 @@ export function MobileConsoleV6({ snap, unreadAlarms, onNavigate }: MobileConsol
   ];
 
   const serviceRows: ConsoleListRow[] = [
+    {
+      dest: "links",
+      title: tr("链路拓扑"),
+      tileCls: "bg-[var(--u5-subtle)] text-[var(--u5-ink-2)]",
+      icon: <RouteIcon size={17} strokeWidth={1.85} variant="line-duo" />,
+    },
     {
       dest: "timeline",
       title: tr("时光机"),

@@ -275,5 +275,91 @@
     "nodeProviders": {
       "Exit A": "Example Hosting"
     }
+  },
+  "linkTopology": {
+    "title": "Example Backbone Topology",
+    "nodes": [
+      {
+        "id": "home-core",
+        "name": "Gateway Router",
+        "code": "HOME-GW",
+        "cityId": "home",
+        "cityName": "Home",
+        "countryCode": "CN",
+        "region": "home",
+        "lat": 31.23,
+        "lon": 121.47,
+        "tier": "home",
+        "role": "Dual-WAN Router",
+        "probe": { "ip": "192.0.2.1" }
+      },
+      {
+        "id": "relay-a",
+        "name": "Domestic Relay",
+        "code": "RLY-A",
+        "cityId": "relay",
+        "cityName": "Relay City",
+        "countryCode": "CN",
+        "region": "east-asia",
+        "lat": 22.54,
+        "lon": 114.06,
+        "tier": "relay",
+        "role": "Relay Hub",
+        "probe": { "ip": "198.51.100.10", "dscp": 2 }
+      },
+      {
+        "id": "exit-a",
+        "name": "Exit A Landing",
+        "code": "EXIT-A",
+        "cityId": "exit-a",
+        "cityName": "Hong Kong",
+        "countryCode": "HK",
+        "region": "apac",
+        "lat": 22.32,
+        "lon": 114.17,
+        "tier": "landing",
+        "role": "Landing Node",
+        "proxyNodes": ["Exit A"],
+        "probe": { "ip": "203.0.113.20" }
+      }
+    ],
+    "links": [
+      {
+        "id": "home-relay",
+        "from": "home-core",
+        "to": "relay-a",
+        "kind": "dedicated",
+        "corridor": "apac",
+        "label": "Backbone",
+        "protocol": "TCP",
+        "wan": "WAN1"
+      },
+      {
+        "id": "relay-exit-a",
+        "from": "relay-a",
+        "to": "exit-a",
+        "kind": "dedicated",
+        "corridor": "apac",
+        "label": "Cross-Border",
+        "protocol": "VLESS",
+        "wan": "WAN1",
+        "proxyNode": "Exit A"
+      }
+    ],
+    "paths": [
+      {
+        "id": "path-exit-a",
+        "name": "Exit A Primary",
+        "region": "HK",
+        "regionLabel": "Hong Kong",
+        "kind": "dedicated",
+        "wan": "WAN1",
+        "wanLabel": "WAN1",
+        "proxyNode": "Exit A",
+        "policyGroup": "Core",
+        "hops": ["home-core", "relay-a", "exit-a"],
+        "edgeIds": ["home-relay", "relay-exit-a"]
+      }
+    ]
   }
 }

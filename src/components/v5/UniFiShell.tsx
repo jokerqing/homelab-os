@@ -12,6 +12,7 @@ import {
   IconLaptop,
   IconPause,
   IconPlay,
+  IconRoute,
   IconSettings,
   IconShieldCheck,
   IconTimeMachine,
@@ -32,6 +33,7 @@ export type V5Module =
   | "hardware"
   | "timeline"
   | "proxy"
+  | "links"
   | "policy"
   | "speed"
   | "docker"
@@ -75,6 +77,7 @@ const RAIL_PRIMARY: Array<{ id: V5Module; label: string; icon: React.ComponentTy
 
 const RAIL_SERVICES: Array<{ id: V5Module; label: string; icon: React.ComponentType<UIIconProps> }> = [
   { id: "proxy", label: tr("代理与分流"), icon: IconGlobe },
+  { id: "links", label: tr("链路拓扑"), icon: IconRoute },
   { id: "policy", label: tr("安全与策略"), icon: IconShieldCheck },
   { id: "speed", label: tr("网络测速"), icon: IconSpeed },
   { id: "docker", label: tr("容器服务"), icon: IconContainer },

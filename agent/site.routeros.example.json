@@ -29,5 +29,25 @@
   "probeTargets": {
     "localDns": "127.0.0.1:53",
     "pingHosts": ["198.51.100.53"]
+  },
+  "linkTopology": {
+    "nodes": [
+      {
+        "id": "home-core",
+        "name": "RB5009 Gateway",
+        "code": "HOME-GW",
+        "cityId": "home",
+        "cityName": "Home",
+        "countryCode": "CN",
+        "region": "home",
+        "lat": 28.23,
+        "lon": 112.94,
+        "tier": "home",
+        "role": "Dual-WAN Router",
+        "probe": { "ip": "192.0.2.1" }
+      }
+    ],
+    "links": [],
+    "paths": []
   }
 }

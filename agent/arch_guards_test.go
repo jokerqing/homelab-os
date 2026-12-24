@@ -1038,6 +1038,7 @@ func TestArch11_AllMutatingRoutesAudited(t *testing.T) {
 		"/api/v1/health":                       true, // read-only health check
 		"/api/v1/telemetry":                    true, // read-only telemetry snapshot
 		"/api/v1/floorplan/pins":               true, // read-only floorplan pins
+		"/api/v1/link-topology/probe":          true, // read-only looking-glass probe
 		"/api/v1/ping":                         true, // read-only latency probe
 		"/api/v1/auth/login":                   true, // session cookie issuance (rate-limited)
 		"/api/v1/tools/confirm":                true, // issues confirmation challenge token
