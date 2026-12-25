@@ -10,9 +10,13 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 )
 
-const maxBodyBytes = 4 << 20
+const (
+	maxBodyBytes  = 4 << 20
+	maxGeoIPBytes = 48 << 20
+)
 
 // Config holds the base URL, bearer secret, and HTTP client for the DAE bridge.
 type Config struct {
@@ -34,6 +38,50 @@ func AllowedActions(action string) bool {
 // FetchStatus fetches the raw JSON status payload from /dae/v1/status.
 func FetchStatus(ctx context.Context, cfg Config) ([]byte, int, error) {
 	return doRequest(ctx, cfg, http.MethodGet, "/dae/v1/status", nil)
+}
+
+// FetchGeoIP fetches /dae/v1/geoip.dat from the DAE bridge with optional If-Modified-Since caching.
+func FetchGeoIP(ctx context.Context, cfg Config, ifModifiedSince string) ([]byte, time.Time, int, error) {
+	base := strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
+	if base == "" {
+		return nil, time.Time{}, 0, fmt.Errorf("dae bridge url is empty")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/dae/v1/geoip.dat", nil)
+	if err != nil {
+		return nil, time.Time{}, 0, err
+	}
+	if cfg.Secret != "" {
+		req.Header.Set("Authorization", "Bearer "+cfg.Secret)
+	}
+	if strings.TrimSpace(ifModifiedSince) != "" {
+		req.Header.Set("If-Modified-Since", strings.TrimSpace(ifModifiedSince))
+	}
+	client := cfg.HTTPClient
+	if client == nil {
+		client = http.DefaultClient
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, time.Time{}, 0, err
+	}
+	defer resp.Body.Close()
+	var lastMod time.Time
+	if lm := strings.TrimSpace(resp.Header.Get("Last-Modified")); lm != "" {
+		if t, err := http.ParseTime(lm); err == nil {
+			lastMod = t
+		}
+	}
+	if resp.StatusCode == http.StatusNotModified {
+		return nil, lastMod, resp.StatusCode, nil
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxGeoIPBytes+1))
+	if err != nil {
+		return nil, lastMod, resp.StatusCode, err
+	}
+	if len(data) > maxGeoIPBytes {
+		return nil, lastMod, resp.StatusCode, fmt.Errorf("dae geoip response exceeds limit")
+	}
+	return data, lastMod, resp.StatusCode, nil
 }
 
 // RunAction invokes POST /dae/v1/action on the bridge and returns the raw JSON response.

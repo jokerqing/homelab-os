@@ -3,6 +3,9 @@ package main
 import (
 	"context"
 	"homelab-agent/internal/traffic"
+	"net/netip"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -84,10 +87,8 @@ func (tc *TrafficCollector) pollDeps(a *Agent) traffic.PollDeps {
 	}
 	if a != nil && a.sub.ros != nil {
 		d.ObserveCollectionFailure = nil
-		d.PollDirectFlows = func(ipToMac map[string]string, _ map[traffic.DirectFlowKey]struct{}, now time.Time) []traffic.DirectFlowEntry {
-			return traffic.MapSlice(a.sub.ros.PollFlows(a.agentBaseContext(), ipToMac, now), func(f DirectFlowEntry) traffic.DirectFlowEntry {
-				return traffic.DirectFlowEntry{Key: f.Key, ClientMAC: f.ClientMAC, SourceIP: f.SourceIP, DestinationIP: f.DestinationIP, DestinationPort: f.DestinationPort, Host: f.Host, Network: f.Network, FirstSeen: f.FirstSeen, TotalDown: f.TotalDown, TotalUp: f.TotalUp, DeltaDown: f.DeltaDown, DeltaUp: f.DeltaUp, IsNew: f.IsNew, IsActive: f.IsActive}
-			})
+		d.PollDirectFlows = func(ipToMac map[string]string, tuples map[traffic.DirectFlowKey]struct{}, now time.Time) []traffic.DirectFlowEntry {
+			return filterRouterOSDirectFlows(a.sub.ros.PollFlows(a.agentBaseContext(), ipToMac, now), tuples)
 		}
 	} else if tc.direct != nil {
 		d.PollDirectFlows = func(ipToMac map[string]string, tuples map[traffic.DirectFlowKey]struct{}, now time.Time) []traffic.DirectFlowEntry {
@@ -108,3 +109,65 @@ func (tc *TrafficCollector) LatestConntrackSnapshot() *ConntrackSnapshot {
 	return &ConntrackSnapshot{}
 }
 func (tc *TrafficCollector) Run(ctx context.Context, a *Agent) { tc.Collector.Run(ctx, tc.pollDeps(a)) }
+
+func parseRouterOSFlowKey(key string) (proto uint8, sport uint16, ok bool) {
+	if !strings.HasPrefix(key, "ros:") {
+		return 0, 0, false
+	}
+	rest := key[len("ros:"):]
+	arrow := strings.Index(rest, "->")
+	if arrow < 0 {
+		return 0, 0, false
+	}
+	left := rest[:arrow]
+	firstColon := strings.IndexByte(left, ':')
+	lastColon := strings.LastIndexByte(left, ':')
+	if firstColon < 0 || lastColon <= firstColon {
+		return 0, 0, false
+	}
+	switch strings.ToUpper(left[:firstColon]) {
+	case "TCP":
+		proto = 6
+	case "UDP":
+		proto = 17
+	default:
+		return 0, 0, false
+	}
+	p, err := strconv.ParseUint(left[lastColon+1:], 10, 16)
+	if err != nil || p == 0 {
+		return 0, 0, false
+	}
+	return proto, uint16(p), true
+}
+
+func filterRouterOSDirectFlows(flows []DirectFlowEntry, tuples map[traffic.DirectFlowKey]struct{}) []traffic.DirectFlowEntry {
+	out := make([]traffic.DirectFlowEntry, 0, len(flows))
+	for _, f := range flows {
+		if len(tuples) > 0 {
+			if proto, sport, ok := parseRouterOSFlowKey(f.Key); ok && f.DestinationPort > 0 && f.DestinationPort <= 65535 {
+				src, e1 := netip.ParseAddr(f.SourceIP)
+				dst, e2 := netip.ParseAddr(f.DestinationIP)
+				if e1 == nil && e2 == nil {
+					k := traffic.DirectFlowKey{
+						Proto: proto,
+						Src:   src.Unmap(),
+						Sport: sport,
+						Dst:   dst.Unmap(),
+						Dport: uint16(f.DestinationPort),
+					}
+					if _, dup := tuples[k]; dup {
+						continue
+					}
+				}
+			}
+		}
+		out = append(out, traffic.DirectFlowEntry{
+			Key: f.Key, ClientMAC: f.ClientMAC, SourceIP: f.SourceIP,
+			DestinationIP: f.DestinationIP, DestinationPort: f.DestinationPort,
+			Host: f.Host, Network: f.Network, FirstSeen: f.FirstSeen,
+			TotalDown: f.TotalDown, TotalUp: f.TotalUp, DeltaDown: f.DeltaDown,
+			DeltaUp: f.DeltaUp, IsNew: f.IsNew, IsActive: f.IsActive,
+		})
+	}
+	return out
+}

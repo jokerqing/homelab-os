@@ -306,6 +306,7 @@ type Collector struct {
 
 	// Optional runtime hooks supplied by root wiring.
 	SiteFn         func() *config.SiteConfig
+	SyncGeoIPFn    func(ctx context.Context, destPath string) error
 	BeforeLocked   func()
 	OnChangeLocked func()
 }

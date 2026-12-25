@@ -52,6 +52,7 @@ func CompareDomain(a, b model.MihomoDomainStat) int {
 
 type LiveConnection struct {
 	country  string
+	Country  string   `json:"country,omitempty"`
 	ID       string   `json:"id"`
 	Start    string   `json:"start"`
 	Upload   uint64   `json:"upload"`

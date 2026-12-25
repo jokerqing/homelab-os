@@ -123,7 +123,9 @@ func normalizeAndIndexMihomoConns(payload *ConnectionSnapshot, geo *countryResol
 		m := &payload.Connections[i].Metadata
 		src, e1 := netip.ParseAddr(m.SourceIP)
 		dst, e2 := netip.ParseAddr(m.DestinationIP)
-		if e2 == nil && geo != nil {
+		if cc := strings.ToUpper(strings.TrimSpace(payload.Connections[i].Country)); isValidISO2(cc) {
+			payload.Connections[i].country = cc
+		} else if e2 == nil && geo != nil {
 			payload.Connections[i].country = geo.resolve(dst)
 		}
 		if e1 == nil && src.Is6() {
@@ -387,7 +389,7 @@ func (tc *Collector) recordMihomoConnsLocked(payload ConnectionSnapshot, baselin
 			tick.clientUp[clientKey] += dUp
 		}
 		if conn.country == "" {
-			conn.country = resolveConnectionCountry(conn, egress, host, ruleKey, isProxy)
+			conn.country = resolveConnectionCountry(conn, egress, host, ruleKey, isProxy, tc.siteConfig())
 		}
 		accountMihomoRouteTotals(bk, tick, conn, egress, host, isProxy, dDown, dUp, inc)
 		recordBucketDimensions(bk, clientKey, host, dstIP, egress, chainLabel, ruleKey, conn.country, netProto, isProxy, false, dDown, dUp, inc)

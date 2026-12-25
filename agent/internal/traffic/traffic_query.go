@@ -180,8 +180,9 @@ func (tc *Collector) Query(ctx context.Context,
 	}
 
 	resolver := tc.countries.Load()
+	site := tc.siteConfig()
 	if !deviceRequested && proxyFilter == "" {
-		backfillRegionStats(
+		backfillRegionStatsWithSite(
 			&acc.regions,
 			acc.totalProxyDown+acc.totalProxyUp,
 			acc.totalDirectDown+acc.totalDirectUp,
@@ -189,9 +190,10 @@ func (tc *Collector) Query(ctx context.Context,
 			nil,
 			acc.domAgg,
 			resolver,
+			site,
 		)
 	}
-	topDomains, topProxies, topRules, topClients, topDstIps := acc.buildRankings(resolver, ipNames)
+	topDomains, topProxies, topRules, topClients, topDstIps := acc.buildRankings(resolver, ipNames, site)
 	timeline := make([]TrafficTimelinePoint, 0, len(acc.timelineOrder))
 	if !(deviceRequested && acc.matchedBuckets == 0) {
 		for _, ts := range acc.timelineOrder {

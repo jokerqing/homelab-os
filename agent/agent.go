@@ -13,11 +13,13 @@ import (
 	"time"
 
 	"homelab-agent/internal/config"
+	"homelab-agent/internal/dae"
 	gw "homelab-agent/internal/gateway"
 	"homelab-agent/internal/guardian"
 	"homelab-agent/internal/registry"
 	"homelab-agent/internal/routeros"
 	"homelab-agent/internal/store"
+	"homelab-agent/internal/traffic"
 	"log"
 )
 
@@ -395,6 +397,18 @@ func (a *Agent) startBackgroundWorkers() {
 	a.startWorker(a.fanGuardWorker)
 	a.startWorker((gatewayBridge{a}).watchWANAddresses)
 	if a.life.cfg.DataDir != "" {
+		if a.life.cfg.MihomoURL != "" {
+			geoCfg := dae.Config{
+				BaseURL:    a.life.cfg.MihomoURL,
+				Secret:     a.life.cfg.MihomoSecret,
+				HTTPClient: &http.Client{Timeout: 30 * time.Second},
+			}
+			a.sub.traffic.SyncGeoIPFn = func(ctx context.Context, destPath string) error {
+				return traffic.SyncDAEGeoIP(ctx, destPath, func(ctx context.Context, ims string) ([]byte, time.Time, int, error) {
+					return dae.FetchGeoIP(ctx, geoCfg, ims)
+				})
+			}
+		}
 		a.startWorker(func() { a.sub.traffic.watchCountryDB(a.life.ctx) })
 	}
 	a.startWorker(func() { a.sub.traffic.Run(a.life.ctx, a) })

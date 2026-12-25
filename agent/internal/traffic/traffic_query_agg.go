@@ -294,7 +294,7 @@ func (a *shortWindowAcc) addDomainInsightsAndRules(slotTs int64, dm map[string]*
 	}
 }
 
-func (a *shortWindowAcc) buildRankings(resolver *countryResolver, ipNames map[string]string) ([]TrafficRankRow, []TrafficRankRow, []TrafficRankRow, []TrafficRankRow, []TrafficRankRow) {
+func (a *shortWindowAcc) buildRankings(resolver *countryResolver, ipNames map[string]string, site *config.SiteConfig) ([]TrafficRankRow, []TrafficRankRow, []TrafficRankRow, []TrafficRankRow, []TrafficRankRow) {
 	topDomains := make([]TrafficRankRow, 0, len(a.domAgg))
 	for k, v := range a.domAgg {
 		tot := v.Down + v.Up
@@ -307,7 +307,7 @@ func (a *shortWindowAcc) buildRankings(resolver *countryResolver, ipNames map[st
 		})
 	}
 	topDomains = sortTrimTrafficRows(topDomains, 50)
-	enrichTopDomainCountries(topDomains, a.dipAgg, resolver)
+	enrichTopDomainCountriesWithSite(topDomains, a.dipAgg, resolver, site)
 
 	topProxies := make([]TrafficRankRow, 0, len(a.prxAgg))
 	for k, v := range a.prxAgg {
@@ -373,6 +373,10 @@ func (a *shortWindowAcc) buildRankings(resolver *countryResolver, ipNames map[st
 }
 
 func enrichTopDomainCountries(topDomains []TrafficRankRow, dipAgg map[string]*DstIPBucketStat, resolver *countryResolver) {
+	enrichTopDomainCountriesWithSite(topDomains, dipAgg, resolver, nil)
+}
+
+func enrichTopDomainCountriesWithSite(topDomains []TrafficRankRow, dipAgg map[string]*DstIPBucketStat, resolver *countryResolver, site *config.SiteConfig) {
 	if len(topDomains) == 0 {
 		return
 	}
@@ -397,6 +401,12 @@ func enrichTopDomainCountries(topDomains []TrafficRankRow, dipAgg map[string]*Ds
 		if topDomains[i].Country != "" {
 			continue
 		}
+		if topDomains[i].IsProxy {
+			if c := inferProxyExitCountry(topDomains[i].Egress, "", site); c != "" {
+				topDomains[i].Country = c
+				continue
+			}
+		}
 		if c := hostIPCountry[topDomains[i].Key]; c != "" {
 			topDomains[i].Country = c
 			continue
@@ -404,11 +414,6 @@ func enrichTopDomainCountries(topDomains []TrafficRankRow, dipAgg map[string]*Ds
 		if c := inferDomainCountry(topDomains[i].Key, topDomains[i].Rule, resolver); c != "" {
 			topDomains[i].Country = c
 			continue
-		}
-		if topDomains[i].IsProxy {
-			if c := extractFlagCountry(topDomains[i].Egress); c != "" {
-				topDomains[i].Country = c
-			}
 		}
 	}
 }

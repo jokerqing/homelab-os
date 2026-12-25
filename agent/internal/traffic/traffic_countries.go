@@ -5,9 +5,11 @@ import (
 	"io"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
+	"homelab-agent/internal/config"
 	mmdb "github.com/oschwald/maxminddb-golang/v2"
 )
 
@@ -169,8 +171,13 @@ func extractFlagCountry(label string) string {
 // IP literal target, an explicit GeoIP(xx) rule, or unambiguous .cn / domestic
 // / regional POP metadata.
 func inferDomainCountry(host, rule string, r *countryResolver) string {
-	if ip, err := netip.ParseAddr(strings.Trim(host, "[]")); err == nil {
+	trimmed := strings.TrimSpace(host)
+	if ip, err := netip.ParseAddr(strings.Trim(trimmed, "[]")); err == nil {
 		if c := r.lookupISO(ip); c != "" {
+			return c
+		}
+	} else if pfx, err := netip.ParsePrefix(trimmed); err == nil && r != nil {
+		if c := r.lookupISO(pfx.Addr()); c != "" {
 			return c
 		}
 	}
@@ -194,18 +201,13 @@ func inferDomainCountry(host, rule string, r *countryResolver) string {
 // DestinationIP GeoIP is absent (e.g. Fake-IP / remote-DNS proxy flows).
 // Priority: 1) real DestinationIP GeoIP, 2) explicit proxy exit flag ISO-2,
 // 3) factual domain / GeoIP rule metadata.
-func resolveConnectionCountry(conn LiveConnection, egress, host, ruleKey string, isProxy bool) string {
+func resolveConnectionCountry(conn LiveConnection, egress, host, ruleKey string, isProxy bool, site *config.SiteConfig) string {
 	if conn.country != "" {
 		return conn.country
 	}
 	if isProxy {
-		if c := extractFlagCountry(egress); c != "" {
+		if c := inferProxyExitCountry(egress, strings.Join(conn.Chains, " "), site); c != "" {
 			return c
-		}
-		for _, ch := range conn.Chains {
-			if c := extractFlagCountry(ch); c != "" {
-				return c
-			}
 		}
 	}
 	return inferDomainCountry(host, ruleKey, nil)
@@ -286,6 +288,18 @@ func backfillRegionStats(
 	domains map[string]*DomainBucketStat,
 	resolver *countryResolver,
 ) {
+	backfillRegionStatsWithSite(regions, totalProxyBytes, totalDirectBytes, proxies, unknownProxyDir, domains, resolver, nil)
+}
+
+func backfillRegionStatsWithSite(
+	regions *CountryStats,
+	totalProxyBytes, totalDirectBytes uint64,
+	proxies map[string]*ProxyBucketStat,
+	unknownProxyDir map[string]uint64,
+	domains map[string]*DomainBucketStat,
+	resolver *countryResolver,
+	site *config.SiteConfig,
+) {
 	var knownProxy, knownDirect uint64
 	for _, st := range *regions {
 		knownProxy += st.Proxy
@@ -297,10 +311,7 @@ func backfillRegionStats(
 			if !ps.IsProxy {
 				continue
 			}
-			cc := extractFlagCountry(egress)
-			if cc == "" {
-				cc = extractFlagCountry(ps.Chain)
-			}
+			cc := inferProxyExitCountry(egress, ps.Chain, site)
 			if cc == "" {
 				continue
 			}
@@ -383,19 +394,40 @@ func readCountryDB(path string) *countryResolver {
 // Loading and retrying happen outside the telemetry, query and archive locks.
 // A missing or malformed file must never stop normal traffic collection.
 func (tc *Collector) WatchCountryDB(ctx context.Context) {
+	var lastPath string
 	var last os.FileInfo
+	dataDir := filepath.Dir(tc.SegDir)
+	candidates := []struct {
+		path string
+		load func(string) *countryResolver
+	}{
+		{localCountries, readCountryDB},
+		{filepath.Join(dataDir, "Country.mmdb"), readCountryDB},
+		{filepath.Join(dataDir, "geoip.dat"), readGeoIPDat},
+	}
 	for {
-		wait := 5 * time.Minute
-		if st, err := os.Stat(localCountries); err == nil {
-			if last == nil || !os.SameFile(st, last) || !st.ModTime().Equal(last.ModTime()) || st.Size() != last.Size() {
-				if resolver := readCountryDB(localCountries); resolver != nil {
+		if tc.SyncGeoIPFn != nil {
+			if _, err := os.Stat(localCountries); err != nil {
+				_ = tc.SyncGeoIPFn(ctx, filepath.Join(dataDir, "geoip.dat"))
+			}
+		}
+		wait := time.Minute
+		for _, cand := range candidates {
+			st, err := os.Stat(cand.path)
+			if err != nil {
+				continue
+			}
+			if cand.path != lastPath || last == nil || !os.SameFile(st, last) || !st.ModTime().Equal(last.ModTime()) || st.Size() != last.Size() {
+				if resolver := cand.load(cand.path); resolver != nil {
 					tc.countries.Store(resolver)
+					lastPath = cand.path
 					last = st
 				}
 			}
-			if last != nil {
-				wait = time.Hour
-			}
+			break
+		}
+		if last != nil {
+			wait = time.Hour
 		}
 		select {
 		case <-ctx.Done():

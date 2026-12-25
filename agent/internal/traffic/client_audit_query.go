@@ -406,8 +406,9 @@ func (tc *Collector) queryLongWindow(ctx context.Context,
 	}
 
 	resolver := tc.countries.Load()
+	site := tc.siteConfig()
 	if !deviceRequested && proxyFilter == "" {
-		backfillRegionStats(
+		backfillRegionStatsWithSite(
 			&acc.regions,
 			acc.totalProxyDown+acc.totalProxyUp,
 			acc.totalDirectDown+acc.totalDirectUp,
@@ -415,6 +416,7 @@ func (tc *Collector) queryLongWindow(ctx context.Context,
 			acc.unknownDirection,
 			acc.domainAgg,
 			resolver,
+			site,
 		)
 	}
 	timeline := buildLongWindowTimeline(acc.trendMap, startUnix, curHourUnix, stepSec, days)
@@ -422,7 +424,7 @@ func (tc *Collector) queryLongWindow(ctx context.Context,
 	if !ok {
 		return map[string]any{"ok": false, "error": ErrHistoryBudget.Error()}, ver
 	}
-	enrichTopDomainCountries(topDomains, nil, resolver)
+	enrichTopDomainCountriesWithSite(topDomains, nil, resolver, site)
 
 	dataSince, dataUntil := "", ""
 	if acc.minSeenUnix > 0 {
