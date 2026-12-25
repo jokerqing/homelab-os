@@ -65,6 +65,7 @@ type linkNodeDTO struct {
 	Endpoint     string   `json:"endpoint,omitempty"`
 	Protocols    []string `json:"protocols,omitempty"`
 	ProxyNodes   []string `json:"proxyNodes,omitempty"`
+	DirectProbe  bool     `json:"directProbe"`
 	Online       bool     `json:"online"`
 	RttMs        float64  `json:"rttMs,omitempty"`
 	Wan1RttMs    float64  `json:"wan1RttMs,omitempty"`
@@ -484,7 +485,8 @@ func buildLinkTopoSnapshot(a *Agent, site *config.SiteConfig, probes map[string]
 			CountryCode: n.CountryCode, Region: n.Region, Lat: n.Lat, Lon: n.Lon,
 			Tier: n.Tier, Role: n.Role, Carrier: n.Carrier, Endpoint: n.Endpoint,
 			Protocols: n.Protocols, ProxyNodes: n.ProxyNodes,
-			Online: pr.Online, RttMs: pr.RttMs, Wan1RttMs: pr.Wan1RttMs, Wan2RttMs: pr.Wan2RttMs,
+			DirectProbe: n.Probe.IP != "",
+			Online:      pr.Online, RttMs: pr.RttMs, Wan1RttMs: pr.Wan1RttMs, Wan2RttMs: pr.Wan2RttMs,
 			LossPct: pr.LossPct, PoolSummary: pr.PoolSummary, CheckedAt: pr.CheckedAt,
 		}
 		var bestE2E float64

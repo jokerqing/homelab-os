@@ -89,12 +89,35 @@ export function LinkTopologyV5({ subTab, onSubTabChange, initialData }: LinkTopo
   }, [onSubTabChange]);
 
   const handleProbeNode = useCallback((nodeId: string, egress?: string) => {
+    const node = nodes.find((n) => n.id === nodeId);
+    if (node && node.directProbe === false && !egress) {
+      const matchedPath =
+        paths.find((p) => p.hops[p.hops.length - 1] === nodeId) ??
+        paths.find((p) => p.hops.includes(nodeId));
+      if (matchedPath) {
+        setUi((prev) => ({
+          ...prev,
+          tracedPathId: matchedPath.id,
+          probeSeed: { action: "path_check", pathId: matchedPath.id, nodeId, autoRun: Date.now() },
+        }));
+        onSubTabChange("probe");
+        return;
+      }
+      if (node.proxyNodes?.[0]) {
+        setUi((prev) => ({
+          ...prev,
+          probeSeed: { action: "proxy_delay", proxyNode: node.proxyNodes![0], nodeId, autoRun: Date.now() },
+        }));
+        onSubTabChange("probe");
+        return;
+      }
+    }
     setUi((prev) => ({
       ...prev,
       probeSeed: { action: "traceroute", nodeId, egress: egress || "auto", autoRun: Date.now() },
     }));
     onSubTabChange("probe");
-  }, [onSubTabChange]);
+  }, [nodes, onSubTabChange, paths]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">

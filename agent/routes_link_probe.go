@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"net"
 	"net/http"
@@ -104,6 +105,86 @@ func (h linkTopologyRoutes) handleProbe(w http.ResponseWriter, r *http.Request) 
 	}
 }
 
+func normalizeLGTarget(raw string) string {
+	s := strings.TrimSpace(raw)
+	if strings.HasPrefix(strings.ToLower(s), "https://") {
+		s = s[len("https://"):]
+	} else if strings.HasPrefix(strings.ToLower(s), "http://") {
+		s = s[len("http://"):]
+	}
+	if i := strings.IndexAny(s, "/?#"); i >= 0 {
+		s = s[:i]
+	}
+	if strings.HasPrefix(s, "[") {
+		if end := strings.Index(s, "]"); end > 1 {
+			s = s[1:end]
+		}
+	} else if strings.Count(s, ":") == 1 {
+		if host, _, err := net.SplitHostPort(s); err == nil {
+			s = host
+		}
+	}
+	return strings.TrimSpace(s)
+}
+
+func findNodeByID(site *config.SiteConfig, id string) (*config.LinkTopoNode, bool) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return nil, false
+	}
+	for i := range site.LinkTopology.Nodes {
+		if site.LinkTopology.Nodes[i].ID == id {
+			return &site.LinkTopology.Nodes[i], true
+		}
+	}
+	return nil, false
+}
+
+func findRelayForNode(site *config.SiteConfig, node *config.LinkTopoNode) (*config.LinkTopoNode, string, int) {
+	if node == nil {
+		return nil, "", 0
+	}
+	var pickedPath *config.LinkTopoPath
+	for i := range site.LinkTopology.Paths {
+		p := &site.LinkTopology.Paths[i]
+		if len(p.Hops) > 0 && p.Hops[len(p.Hops)-1] == node.ID {
+			pickedPath = p
+			break
+		}
+	}
+	if pickedPath == nil {
+		for i := range site.LinkTopology.Paths {
+			p := &site.LinkTopology.Paths[i]
+			for _, hid := range p.Hops {
+				if hid == node.ID {
+					pickedPath = p
+					break
+				}
+			}
+			if pickedPath != nil {
+				break
+			}
+		}
+	}
+	var relay *config.LinkTopoNode
+	proxyNode := ""
+	dscp := 0
+	if pickedPath != nil {
+		proxyNode = strings.TrimSpace(pickedPath.ProxyNode)
+		for i := len(pickedPath.Hops) - 1; i >= 0; i-- {
+			if cand, ok := findNodeByID(site, pickedPath.Hops[i]); ok && cand.Probe.IP != "" {
+				relay = cand
+				dscp = resolveLGDSCP(site, pickedPath.WAN, cand.Probe.DSCP)
+				break
+			}
+		}
+	}
+	if proxyNode == "" && len(node.ProxyNodes) > 0 {
+		proxyNode = strings.TrimSpace(node.ProxyNodes[0])
+	}
+	return relay, proxyNode, dscp
+}
+
 func resolveLGTarget(site *config.SiteConfig, req lgProbeRequest) (targetIP, label string, defaultDSCP int, ok bool) {
 	if id := strings.TrimSpace(req.NodeID); id != "" {
 		for _, n := range site.LinkTopology.Nodes {
@@ -113,7 +194,7 @@ func resolveLGTarget(site *config.SiteConfig, req lgProbeRequest) (targetIP, lab
 		}
 		return "", "", 0, false
 	}
-	raw := strings.TrimSpace(req.Target)
+	raw := normalizeLGTarget(req.Target)
 	if !validateLGTarget(raw) {
 		return "", "", 0, false
 	}
@@ -257,12 +338,37 @@ func evaluatePathHops(hopNodes []config.LinkTopoNode, probes map[string]linkNode
 func (h linkTopologyRoutes) runPingAction(w http.ResponseWriter, r *http.Request, site *config.SiteConfig, req lgProbeRequest) {
 	target, label, defDSCP, ok := resolveLGTarget(site, req)
 	if !ok {
+		if node, exists := findNodeByID(site, req.NodeID); exists {
+			_, proxyNode, _ := findRelayForNode(site, node)
+			if proxyNode != "" {
+				h.runE2EProxyPing(w, r, node, proxyNode)
+				return
+			}
+		}
 		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "invalid probe target")
 		return
 	}
 	dscp := resolveLGDSCP(site, req.Egress, defDSCP)
 	t0 := time.Now()
 	res := runPingProbe(r.Context(), target, 4, 2, dscp)
+	if res.Received == 0 {
+		if node, exists := findNodeByID(site, req.NodeID); exists && len(node.ProxyNodes) > 0 {
+			pn := strings.TrimSpace(node.ProxyNodes[0])
+			if pn != "" {
+				ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
+				delay := h.a.measureMihomoNodeDelay(ctx, pn)
+				cancel()
+				if delay > 0 {
+					note := fmt.Sprintf("[提示] 目标禁用 ICMP ping；DAE 代理 (%s) 端到端 HTTP 204 实测: %d ms", pn, delay)
+					if res.Raw != "" {
+						res.Raw += "\n\n" + note
+					} else {
+						res.Raw = note
+					}
+				}
+			}
+		}
+	}
 	writeJSON(w, map[string]any{
 		"ok":        res.Received > 0,
 		"action":    "ping",
@@ -274,15 +380,92 @@ func (h linkTopologyRoutes) runPingAction(w http.ResponseWriter, r *http.Request
 	})
 }
 
+func (h linkTopologyRoutes) runE2EProxyPing(w http.ResponseWriter, r *http.Request, node *config.LinkTopoNode, proxyNode string) {
+	t0 := time.Now()
+	const count = 3
+	res := lgPingResult{Sent: count}
+	lines := []string{
+		fmt.Sprintf("节点 %s 为 IPv6 / 中继落地节点（本机无直连 IPv4），已自动切换为经 DAE 节点 %s 的端到端 HTTP 204 延迟采样：", node.Name, proxyNode),
+	}
+	for i := 1; i <= count; i++ {
+		ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
+		delay := h.a.measureMihomoNodeDelay(ctx, proxyNode)
+		cancel()
+		if delay > 0 {
+			v := round1(float64(delay))
+			res.Samples = append(res.Samples, v)
+			res.Received++
+			lines = append(lines, fmt.Sprintf("seq=%d via=%s http=204 time=%.1f ms", i, proxyNode, v))
+		} else {
+			lines = append(lines, fmt.Sprintf("seq=%d via=%s timeout", i, proxyNode))
+		}
+	}
+	res.LossPct = round1(math.Max(0, float64(res.Sent-res.Received)*100.0/float64(res.Sent)))
+	if len(res.Samples) > 0 {
+		minV, maxV, sum, jit := res.Samples[0], res.Samples[0], 0.0, 0.0
+		for i, v := range res.Samples {
+			if v < minV {
+				minV = v
+			}
+			if v > maxV {
+				maxV = v
+			}
+			sum += v
+			if i > 0 {
+				jit += math.Abs(v - res.Samples[i-1])
+			}
+		}
+		res.MinMs = round1(minV)
+		res.MaxMs = round1(maxV)
+		res.AvgMs = round1(sum / float64(len(res.Samples)))
+		if len(res.Samples) > 1 {
+			res.JitterMs = round1(jit / float64(len(res.Samples)-1))
+		}
+	}
+	lines = append(lines, fmt.Sprintf("--- %s e2e statistics ---\n%d probes transmitted, %d received, %.0f%% loss, avg=%.1f ms", proxyNode, res.Sent, res.Received, res.LossPct, res.AvgMs))
+	res.Raw = strings.Join(lines, "\n")
+	writeJSON(w, map[string]any{
+		"ok":        res.Received > 0,
+		"action":    "ping",
+		"label":     fmt.Sprintf("%s (%s E2E)", node.Name, proxyNode),
+		"egress":    "proxy",
+		"dscp":      0,
+		"ping":      res,
+		"elapsedMs": round1(float64(time.Since(t0).Microseconds()) / 1000.0),
+	})
+}
+
 func (h linkTopologyRoutes) runTracerouteAction(w http.ResponseWriter, r *http.Request, site *config.SiteConfig, req lgProbeRequest) {
 	target, label, defDSCP, ok := resolveLGTarget(site, req)
 	if !ok {
+		if node, exists := findNodeByID(site, req.NodeID); exists {
+			relay, proxyNode, relayDSCP := findRelayForNode(site, node)
+			if relay != nil || proxyNode != "" {
+				h.runRelayTraceroute(w, r, site, req, node, relay, proxyNode, relayDSCP)
+				return
+			}
+		}
 		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "invalid probe target")
 		return
 	}
 	dscp := resolveLGDSCP(site, req.Egress, defDSCP)
 	t0 := time.Now()
-	ctx, cancel := context.WithTimeout(r.Context(), 18*time.Second)
+	raw := execTracerouteCmd(r.Context(), target, dscp)
+	hops := parseTracerouteOutput(raw, site.LinkTopology.Nodes)
+	writeJSON(w, map[string]any{
+		"ok":        len(hops) > 0,
+		"action":    "traceroute",
+		"label":     label,
+		"egress":    req.Egress,
+		"dscp":      dscp,
+		"hops":      hops,
+		"raw":       raw,
+		"elapsedMs": round1(float64(time.Since(t0).Microseconds()) / 1000.0),
+	})
+}
+
+func execTracerouteCmd(parent context.Context, target string, dscp int) string {
+	ctx, cancel := context.WithTimeout(parent, 18*time.Second)
 	defer cancel()
 	args := []string{"-I", "-n", "-w", "1", "-q", "2", "-m", "20"}
 	if runtime.GOOS == "linux" && dscp > 0 {
@@ -300,7 +483,55 @@ func (h linkTopologyRoutes) runTracerouteAction(w http.ResponseWriter, r *http.R
 		out, _ = sysx.Command(ctx, "traceroute", udpArgs...).CombinedOutput()
 		raw = strings.TrimSpace(string(out))
 	}
-	hops := parseTracerouteOutput(raw, site.LinkTopology.Nodes)
+	return raw
+}
+
+func (h linkTopologyRoutes) runRelayTraceroute(
+	w http.ResponseWriter,
+	r *http.Request,
+	site *config.SiteConfig,
+	req lgProbeRequest,
+	node *config.LinkTopoNode,
+	relay *config.LinkTopoNode,
+	proxyNode string,
+	relayDSCP int,
+) {
+	t0 := time.Now()
+	dscp := resolveLGDSCP(site, req.Egress, relayDSCP)
+	var hops []lgTraceHop
+	rawParts := []string{}
+	label := node.Name
+	if relay != nil {
+		raw := execTracerouteCmd(r.Context(), relay.Probe.IP, dscp)
+		hops = parseTracerouteOutput(raw, site.LinkTopology.Nodes)
+		label = fmt.Sprintf("%s (经 %s)", node.Name, relay.Name)
+		rawParts = append(rawParts, fmt.Sprintf("[提示] %s 为 IPv6 / 中继落地节点（本机无直连 IPv4），已追踪至上游中继 %s：", node.Name, relay.Name))
+		if raw != "" {
+			rawParts = append(rawParts, raw)
+		}
+	}
+	if proxyNode != "" {
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		delay := h.a.measureMihomoNodeDelay(ctx, proxyNode)
+		cancel()
+		loss := 0.0
+		if delay <= 0 {
+			loss = 100
+		}
+		hops = append(hops, lgTraceHop{
+			Hop:     len(hops) + 1,
+			IP:      "IPv6 / Relay",
+			Label:   node.Name,
+			ASNHint: fmt.Sprintf("%s (E2E 204)", proxyNode),
+			LossPct: loss,
+			AvgMs:   round1(float64(delay)),
+		})
+		if delay > 0 {
+			rawParts = append(rawParts, fmt.Sprintf("[E2E] 末跳经 DAE 节点 %s 实测 HTTP 204 延迟: %d ms", proxyNode, delay))
+		} else {
+			rawParts = append(rawParts, fmt.Sprintf("[E2E] 末跳经 DAE 节点 %s 实测 HTTP 204 超时", proxyNode))
+		}
+	}
 	writeJSON(w, map[string]any{
 		"ok":        len(hops) > 0,
 		"action":    "traceroute",
@@ -308,7 +539,7 @@ func (h linkTopologyRoutes) runTracerouteAction(w http.ResponseWriter, r *http.R
 		"egress":    req.Egress,
 		"dscp":      dscp,
 		"hops":      hops,
-		"raw":       raw,
+		"raw":       strings.Join(rawParts, "\n"),
 		"elapsedMs": round1(float64(time.Since(t0).Microseconds()) / 1000.0),
 	})
 }

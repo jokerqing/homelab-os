@@ -22,6 +22,7 @@ export interface LinkTopoNode {
   endpoint?: string;
   protocols?: string[];
   proxyNodes?: string[];
+  directProbe?: boolean;
   online: boolean;
   rttMs?: number;
   wan1RttMs?: number;

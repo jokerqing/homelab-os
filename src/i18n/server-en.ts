@@ -859,4 +859,10 @@ export const SERVER_EN: Record<string, string> = {
   "代理测速地址无效，已中止测速防止误走直连": "Invalid proxy speedtest address; aborted to avoid testing direct",
   "未配置 DAE 测速分组，无法路由测速": "No DAE speedtest group is configured",
   "切换 DAE 测速节点失败，请稍后重试": "Could not switch the DAE speedtest node; retry shortly",
+  "[提示] 目标禁用 ICMP ping；DAE 代理 ({0}) 端到端 HTTP 204 实测: {1} ms": "[Note] Target blocks ICMP ping; DAE proxy ({0}) end-to-end HTTP 204 measured: {1} ms",
+  "节点 {0} 为 IPv6 / 中继落地节点（本机无直连 IPv4），已自动切换为经 DAE 节点 {1} 的端到端 HTTP 204 延迟采样：": "Node {0} is an IPv6 / relay landing node (no direct IPv4 from this host); switched to end-to-end HTTP 204 sampling via DAE node {1}:",
+  "{0} (经 {1})": "{0} (via {1})",
+  "[提示] {0} 为 IPv6 / 中继落地节点（本机无直连 IPv4），已追踪至上游中继 {1}：": "[Note] {0} is an IPv6 / relay landing node (no direct IPv4 from this host); traced to upstream relay {1}:",
+  "[E2E] 末跳经 DAE 节点 {0} 实测 HTTP 204 延迟: {1} ms": "[E2E] Final hop via DAE node {0} HTTP 204 measured: {1} ms",
+  "[E2E] 末跳经 DAE 节点 {0} 实测 HTTP 204 超时": "[E2E] Final hop via DAE node {0} HTTP 204 timed out",
 };

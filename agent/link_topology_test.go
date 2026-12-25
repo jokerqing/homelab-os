@@ -177,3 +177,45 @@ func TestLinkTopologyCacheStaleWhileRevalidate(t *testing.T) {
 		t.Fatalf("expected stale cached result immediately, got %+v", got)
 	}
 }
+
+func TestLinkTopologyNormalizeTargetAndRelayLookup(t *testing.T) {
+	if got := normalizeLGTarget(" https://example.com:8443/path?a=1 "); got != "example.com" {
+		t.Fatalf("expected normalized hostname, got %q", got)
+	}
+	if got := normalizeLGTarget("http://198.51.100.20:443/test"); got != "198.51.100.20" {
+		t.Fatalf("expected normalized IPv4, got %q", got)
+	}
+	if got := normalizeLGTarget("2001:db8::1"); got != "2001:db8::1" {
+		t.Fatalf("expected bare IPv6 preserved, got %q", got)
+	}
+	if got := normalizeLGTarget("[2001:db8::1]:8443"); got != "2001:db8::1" {
+		t.Fatalf("expected bracketed IPv6 stripped, got %q", got)
+	}
+	if validateLGTarget(normalizeLGTarget("http://127.0.0.1:80")) || validateLGTarget(normalizeLGTarget("example.com;id")) {
+		t.Fatal("expected unsafe normalized targets to be rejected")
+	}
+
+	site := &config.SiteConfig{
+		LinkTopology: config.SiteLinkTopologyConfig{
+			Nodes: []config.LinkTopoNode{
+				{ID: "home", Name: "Home", CityID: "home", CityName: "Home", Probe: config.LinkTopoProbeSpec{IP: "192.0.2.1"}},
+				{ID: "relay", Name: "Relay", CityID: "hk", CityName: "HK", Probe: config.LinkTopoProbeSpec{IP: "198.51.100.10", DSCP: 3}},
+				{ID: "v6-only", Name: "TW-V6", CityID: "tw", CityName: "TW", ProxyNodes: []string{"tw_cnix"}},
+			},
+			Paths: []config.LinkTopoPath{
+				{ID: "p-tw", Name: "TW Path", Hops: []string{"home", "relay", "v6-only"}, ProxyNode: "tw_cnix"},
+			},
+		},
+	}
+	snap := buildLinkTopoSnapshot(&Agent{}, site, map[string]linkNodeProbeResult{
+		"home":  {Online: true, RttMs: 1.0},
+		"relay": {Online: true, RttMs: 25.0},
+	})
+	if !snap.Nodes[0].DirectProbe || !snap.Nodes[1].DirectProbe || snap.Nodes[2].DirectProbe {
+		t.Fatalf("unexpected directProbe flags: %+v %+v %+v", snap.Nodes[0].DirectProbe, snap.Nodes[1].DirectProbe, snap.Nodes[2].DirectProbe)
+	}
+	relay, proxyNode, dscp := findRelayForNode(site, &site.LinkTopology.Nodes[2])
+	if relay == nil || relay.ID != "relay" || proxyNode != "tw_cnix" || dscp != 3 {
+		t.Fatalf("unexpected relay lookup: relay=%v proxyNode=%q dscp=%d", relay, proxyNode, dscp)
+	}
+}
