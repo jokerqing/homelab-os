@@ -99,19 +99,51 @@ export function fmtCount(n: number | undefined | null): string {
   return String(Math.round(n));
 }
 
+export const DISPLAY_TIME_ZONE = "Asia/Shanghai";
+
+const SH_CLOCK_FMT = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: DISPLAY_TIME_ZONE,
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+});
+
+const SH_DATETIME_FMT = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: DISPLAY_TIME_ZONE,
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+});
+
+function formatParts(fmt: Intl.DateTimeFormat, tsMs: number): Record<string, string> {
+  const map: Record<string, string> = {};
+  for (const part of fmt.formatToParts(tsMs)) {
+    if (part.type !== "literal") map[part.type] = part.value;
+  }
+  return map;
+}
+
 export function formatClock(tsMs: number | undefined | null): string {
   if (!isValidNum(tsMs) || tsMs <= 0) return DASH;
-  const d = new Date(tsMs);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  const p = formatParts(SH_CLOCK_FMT, tsMs);
+  return `${p.hour}:${p.minute}:${p.second}`;
+}
+
+export function formatChartClock(tsMs: number | undefined | null): string {
+  if (!isValidNum(tsMs) || tsMs < 0) return "";
+  const p = formatParts(SH_CLOCK_FMT, tsMs);
+  return `${p.hour}:${p.minute}:${p.second}`;
 }
 
 export function fmtTime(ms: number | undefined | null, withDate = true): string {
   if (!isValidNum(ms) || ms <= 0) return DASH;
-  const d = new Date(ms);
-  const p = (n: number) => String(n).padStart(2, "0");
-  const clock = `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
-  return withDate ? `${p(d.getMonth() + 1)}-${p(d.getDate())} ${clock}` : clock;
+  if (!withDate) return formatClock(ms);
+  const p = formatParts(SH_DATETIME_FMT, ms);
+  return `${p.month}-${p.day} ${p.hour}:${p.minute}:${p.second}`;
 }
 
 export function fmtUptimeZh(sec: number | undefined | null): string {

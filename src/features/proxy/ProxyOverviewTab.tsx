@@ -22,6 +22,7 @@ import { TrafficRegions } from "../../components/TrafficRegions";
 import { RegionDetailsGrid } from "../../components/v5/RegionDetailsGrid";
 import { isInternalOrAutoGroup, selectionPath } from "../../engine/monitor";
 import { fmtBytes, fmtCount, regionFlag, regionLabel } from "../../engine/regionTraffic";
+import { formatClock } from "../../lib/format";
 import {
   CapsuleSeg,
   DualAreaChart,
@@ -495,6 +496,7 @@ function ProxyOverviewMobile({
   directTotal,
   proxyDownSeries,
   proxyUpSeries,
+  proxyTimeLabels,
   liveSpanLabel,
   chartStartClock,
   peakUpMbps,
@@ -517,6 +519,7 @@ function ProxyOverviewMobile({
   directTotal: string;
   proxyDownSeries: number[];
   proxyUpSeries: number[];
+  proxyTimeLabels: string[];
   liveSpanLabel: string;
   chartStartClock: string;
   peakUpMbps: number;
@@ -617,6 +620,7 @@ function ProxyOverviewMobile({
             upSeries={proxyUpSeries}
             xLabels={[]}
             height={108}
+            timeLabels={proxyTimeLabels}
           />
         </div>
         <div className="u5-mono flex items-center justify-between text-[length:var(--u5-fs-xs)] leading-none text-[var(--u5-ink-3)]">
@@ -764,6 +768,7 @@ export function ProxyOverviewTab({
   const protocolBreakdown = useMemo(() => computeProtocolBreakdown(snap.flows), [snap.flows]);
   const proxyDownSeries = useMemo(() => snap.mihomo.proxyRates.map((r) => (r.down * 8) / 1e6), [snap.mihomo.proxyRates]);
   const proxyUpSeries = useMemo(() => snap.mihomo.proxyRates.map((r) => (r.up * 8) / 1e6), [snap.mihomo.proxyRates]);
+  const proxyTimeLabels = useMemo(() => snap.mihomo.proxyRates.map((r) => formatClock(r.at)), [snap.mihomo.proxyRates]);
   const selectionMap = useMemo(
     () => new Map(snap.proxyGroups.map((g) => [g.name, g.selected])),
     [snap.proxyGroups],
@@ -840,6 +845,7 @@ export function ProxyOverviewTab({
         directTotal={directTotal}
         proxyDownSeries={proxyDownSeries}
         proxyUpSeries={proxyUpSeries}
+        proxyTimeLabels={proxyTimeLabels}
         liveSpanLabel={liveSpanLabel}
         chartStartClock={chartStartClock}
         peakUpMbps={peakUpMbps}
@@ -917,6 +923,7 @@ export function ProxyOverviewTab({
               upSeries={proxyUpSeries}
               xLabels={[]}
               height={164}
+              timeLabels={proxyTimeLabels}
             />
           </div>
           <div className="u5-mono flex items-center justify-between text-[length:var(--u5-fs-xs)] leading-none text-[var(--u5-ink-3)]">

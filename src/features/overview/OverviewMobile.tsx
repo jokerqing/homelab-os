@@ -194,6 +194,8 @@ export function OverviewMobile({
           upSeries={chartSeries.up}
           xLabels={chartSeries.labels}
           height={146}
+          stretch
+          timeLabels={chartSeries.timeLabels}
         />
       </section>
 

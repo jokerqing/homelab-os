@@ -9,6 +9,7 @@ import { useCompactLayout } from "../../hooks/useCompactLayout";
 import { shallowEqual, useTelemetrySlice, type TelemetryState } from "../../store/telemetryStore";
 import "../n150.css";
 import { classifyWifiRssi, isWeakWifiRssi, wifiSignalColorVar } from "../../lib/signalTone";
+import { formatChartClock } from "../../lib/format";
 import { fmtGb, rateSpanLabel } from "./UniFiPrimitives";
 import { OverviewDesktop } from "../../features/overview/OverviewDesktop";
 import { OverviewMobile } from "../../features/overview/OverviewMobile";
@@ -33,16 +34,6 @@ type OverviewClient = NetworkSnapshot["clients"][number];
 const clientRate = (c: OverviewClient) => (c.rxMbps ?? 0) + (c.txMbps ?? 0);
 
 const BASE_SNAP: NetworkSnapshot = createLiveBaseSnapshot();
-const CHART_TIME_FMT = new Intl.DateTimeFormat("zh-CN", {
-  hour: "2-digit",
-  minute: "2-digit",
-  hour12: false,
-});
-
-function formatChartTime(at?: number): string {
-  if (typeof at !== "number" || !Number.isFinite(at)) return "";
-  return CHART_TIME_FMT.format(at);
-}
 
 const selectOverviewSlice = (s: TelemetryState) => ({
   router: s.snap.router,
@@ -149,29 +140,44 @@ export function OverviewV5(props: OverviewV5Props) {
       const recent = snap.wanRates.slice(-360);
       const down = new Array<number>(recent.length);
       const up = new Array<number>(recent.length);
+      const timeLabels = new Array<string>(recent.length);
       for (let i = 0; i < recent.length; i++) {
         down[i] = (recent[i].down * 8) / 1e6;
         up[i] = (recent[i].up * 8) / 1e6;
+        timeLabels[i] = formatChartClock(recent[i].at);
       }
+      const lastIdx = recent.length - 1;
       const labels =
         recent.length >= 5
           ? [
-              formatChartTime(recent[0]?.at) || "-",
-              formatChartTime(recent[Math.floor(recent.length * 0.25)]?.at),
-              formatChartTime(recent[Math.floor(recent.length * 0.5)]?.at),
-              formatChartTime(recent[Math.floor(recent.length * 0.75)]?.at),
+              formatChartClock(recent[0]?.at) || "-",
+              formatChartClock(recent[Math.round(lastIdx * 0.25)]?.at),
+              formatChartClock(recent[Math.round(lastIdx * 0.5)]?.at),
+              formatChartClock(recent[Math.round(lastIdx * 0.75)]?.at),
               tr("现在"),
             ]
-          : [formatChartTime(recent[0]?.at), tr("现在")];
-      return { down, up, labels, span: rateSpanLabel(recent) };
+          : [formatChartClock(recent[0]?.at), tr("现在")];
+      return { down, up, labels, span: rateSpanLabel(recent), timeLabels };
     }
     const pts = snap.throughputHistory;
-    const fmt = (t?: string) => (t ? t.slice(0, 5) : "");
+    const lastIdx = pts.length - 1;
     const labels =
       pts.length >= 5
-        ? [fmt(pts[0]?.time) || "-", fmt(pts[Math.floor(pts.length * 0.25)]?.time), fmt(pts[Math.floor(pts.length * 0.5)]?.time), fmt(pts[Math.floor(pts.length * 0.75)]?.time), tr("现在")]
+        ? [
+            pts[0]?.time || "-",
+            pts[Math.round(lastIdx * 0.25)]?.time || "",
+            pts[Math.round(lastIdx * 0.5)]?.time || "",
+            pts[Math.round(lastIdx * 0.75)]?.time || "",
+            tr("现在"),
+          ]
         : [pts[0]?.time || "", tr("现在")];
-    return { down: pts.map((p) => p.downMbps), up: pts.map((p) => p.upMbps), labels, span: "" };
+    return {
+      down: pts.map((p) => p.downMbps),
+      up: pts.map((p) => p.upMbps),
+      labels,
+      span: "",
+      timeLabels: pts.map((p) => p.time || ""),
+    };
   }, [snap.throughputHistory, snap.wanRates]);
 
   const proxyGb = snap.mihomo.proxyTrafficGb;

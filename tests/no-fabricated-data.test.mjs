@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createLiveBaseSnapshot, mergeLiveTelemetry } from "../src/engine/liveAdapter.ts";
 import { formatMbps } from "../src/engine/formatters.ts";
-import { fmtBpsRate, fmtBytes, fmtCount, fmtGb, fmtMbps, formatClock } from "../src/lib/format.ts";
+import { fmtBpsRate, fmtBytes, fmtCount, fmtGb, fmtMbps, formatChartClock, formatClock, fmtTime } from "../src/lib/format.ts";
 import { httpGet, HttpError, subscribeUnauthorized } from "../src/lib/http.ts";
 
 test("missing backhaul and bufferbloat readings stay undefined instead of fabricated defaults", () => {
@@ -65,6 +65,11 @@ test("canonical formatters return em-dash for missing or invalid inputs and supp
     assert.equal(fmtCount(bad), "—");
   }
   assert.equal(formatClock(undefined), "—");
+  assert.equal(formatClock(Date.UTC(2026, 11, 26, 13, 30, 45)), "21:30:45");
+  assert.equal(formatChartClock(Date.UTC(2026, 11, 26, 13, 30, 45)), "21:30:45");
+  assert.equal(fmtTime(Date.UTC(2026, 11, 26, 13, 30, 45)), "12-26 21:30:45");
+  assert.equal(formatClock(Date.UTC(2026, 11, 25, 16, 5, 0)), "00:05:00");
+  assert.equal(formatChartClock(0), "08:00:00");
   assert.equal(fmtBytes(0), "0 B");
   assert.equal(fmtBytes(1536), "1.5 KB");
   assert.equal(fmtBytes(2 * 1024 ** 4), "2.0 TB");

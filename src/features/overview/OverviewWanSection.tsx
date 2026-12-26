@@ -22,6 +22,7 @@ export interface OverviewChartSeries {
   up: number[];
   labels: string[];
   span: string;
+  timeLabels: string[];
 }
 
 export interface LiveAppItem {
@@ -202,6 +203,8 @@ export function OverviewThroughputPanel({
           upSeries={chartSeries.up}
           xLabels={chartSeries.labels}
           height={244}
+          stretch
+          timeLabels={chartSeries.timeLabels}
         />
       </div>
     </section>

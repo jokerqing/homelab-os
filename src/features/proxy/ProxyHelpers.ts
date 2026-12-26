@@ -1,4 +1,5 @@
 import { tr } from "../../i18n/index.ts";
+import { formatClock } from "../../lib/format";
 import { selectionPath } from "../../engine/monitor";
 import { nodeProvider } from "../../engine/siteHints";
 import type { LiveFlow, NetworkSnapshot, ProxyGroup, RegionPool } from "../../types/network";
@@ -107,15 +108,13 @@ export function cleanPolicyGroupName(name: string): string {
 }
 
 /**
- * Derive HH:MM start clock label for the live rate window (from oldest sample or sampledAt - 40m).
+ * Derive HH:MM:SS start clock label in Asia/Shanghai for the live rate window (from oldest sample or sampledAt - 40m).
  */
 export function formatChartStartClock(samples: Array<{ at: number }>, sampledAt?: number): string {
   const firstAt = samples.length > 0 && Number.isFinite(samples[0].at) && samples[0].at > 0 ? samples[0].at : 0;
   const fallbackBase = sampledAt && Number.isFinite(sampledAt) && sampledAt > 0 ? sampledAt : Date.now();
   const ts = firstAt > 0 ? firstAt : fallbackBase - 40 * 60 * 1000;
-  const d = new Date(ts);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return formatClock(ts);
 }
 
 export function windowTotals(data: LiveTrafficAnalyticsResponse | null, win: TrafficAnalyticsWindow) {

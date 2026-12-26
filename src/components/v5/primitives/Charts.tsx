@@ -117,13 +117,15 @@ interface DualChartBar {
   down: number;
   up: number;
   measured: boolean;
+  sampleIdx: number;
 }
 
 function buildDualChartBars(safeDown: number[], safeUp: number[], measuredW: number, stretch: boolean) {
   const seriesLen = Math.max(safeDown.length, safeUp.length);
-  const pitch = stretch && seriesLen > 0 ? measuredW / seriesLen : 3;
-  const barW = stretch && seriesLen > 0 ? Math.max(2, Math.min(10, Math.floor(pitch * 0.68))) : 2;
-  const slotCount = stretch && seriesLen > 0 ? seriesLen : Math.max(12, Math.floor((measuredW + 1) / pitch));
+  const effectiveStretch = stretch && seriesLen > 0 && measuredW / seriesLen >= 2.2;
+  const pitch = effectiveStretch ? measuredW / seriesLen : 3;
+  const barW = effectiveStretch ? Math.max(2, Math.min(10, Math.floor(pitch * 0.68))) : 2;
+  const slotCount = effectiveStretch ? seriesLen : Math.max(12, Math.floor((measuredW + 1) / pitch));
   const bars: DualChartBar[] = Array.from({ length: slotCount }, (_, i) => {
     const start = seriesLen < slotCount ? i - (slotCount - seriesLen) : Math.floor((i * seriesLen) / slotCount);
     const end = seriesLen < slotCount ? start + 1 : Math.floor(((i + 1) * seriesLen) / slotCount);
@@ -133,7 +135,9 @@ function buildDualChartBars(safeDown: number[], safeUp: number[], measuredW: num
       down = Math.max(down, safeDown[k] ?? -1);
       up = Math.max(up, safeUp[k] ?? -1);
     }
-    return { x: stretch ? Math.round((i + 0.5) * pitch * 10) / 10 : i * pitch + 1, down, up, measured: down >= 0 || up >= 0 };
+    const measured = down >= 0 || up >= 0;
+    const sampleIdx = measured && end > 0 ? Math.min(seriesLen - 1, Math.max(0, end - 1)) : -1;
+    return { x: effectiveStretch ? Math.round((i + 0.5) * pitch * 10) / 10 : i * pitch + 1, down, up, measured, sampleIdx };
   });
   return { pitch, barW, slotCount, bars };
 }
@@ -235,8 +239,8 @@ export function DualAreaChart({
 
   const activeBar = hoverIdx !== null && bars[hoverIdx]?.measured ? bars[hoverIdx] : null;
   const activeTime =
-    activeBar && hoverIdx !== null && timeLabels?.length
-      ? timeLabels[Math.min(timeLabels.length - 1, Math.floor(((hoverIdx + 0.5) / slotCount) * timeLabels.length))]
+    activeBar && activeBar.sampleIdx >= 0 && timeLabels?.length
+      ? timeLabels[Math.min(timeLabels.length - 1, activeBar.sampleIdx)]
       : undefined;
 
   const handlePointer = (e: React.PointerEvent<SVGSVGElement>) => {

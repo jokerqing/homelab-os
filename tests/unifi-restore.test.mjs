@@ -567,6 +567,7 @@ test("WAN source selection precedes the display limit and the time label reflect
   const html = render(OverviewV5, { snap });
   assert.match(html, /近 12 分钟/);
   assert.match(html, /峰值 ↑ 1.0 Mbps \/ ↓ 4.0 Mbps/);
+  assert.match(html, /08:28:00/);
 });
 
 const v5 = name => read("src/components/v5/" + name + ".tsx");

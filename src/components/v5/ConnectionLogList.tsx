@@ -3,6 +3,24 @@ import React from "react";
 import type { ApRadioNode } from "../../types/network";
 import type { LiveClientAuditEvent } from "../../engine/liveAdapter";
 import { wifiSignalTextClass } from "../../lib/signalTone";
+import { DISPLAY_TIME_ZONE } from "../../lib/format";
+
+const EVENT_TIME_FMT = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: DISPLAY_TIME_ZONE,
+  month: "numeric",
+  day: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+function eventTimeParts(tsMs: number): Record<string, string> {
+  const map: Record<string, string> = {};
+  for (const part of EVENT_TIME_FMT.formatToParts(tsMs)) {
+    if (part.type !== "literal") map[part.type] = part.value;
+  }
+  return map;
+}
 
 export interface ConnectionLogItem {
   event: LiveClientAuditEvent;
@@ -49,23 +67,19 @@ export function extractDurationLabel(ev: LiveClientAuditEvent): string {
 }
 
 function formatEventTimeOnly(ev: LiveClientAuditEvent): string {
-  const d = ev.ts ? new Date(ev.ts * 1000) : null;
-  if (d && Number.isFinite(d.getTime())) {
-    const hh = String(d.getHours()).padStart(2, "0");
-    const mm = String(d.getMinutes()).padStart(2, "0");
-    return `${hh}:${mm}`;
+  const ms = ev.ts ? ev.ts * 1000 : NaN;
+  if (Number.isFinite(ms) && ms > 0) {
+    const p = eventTimeParts(ms);
+    return `${p.hour}:${p.minute}`;
   }
   return ev.time?.slice(11, 16) || "-";
 }
 
 function formatEventDateTime(ev: LiveClientAuditEvent): string {
-  const d = ev.ts ? new Date(ev.ts * 1000) : null;
-  if (d && Number.isFinite(d.getTime())) {
-    const m = d.getMonth() + 1;
-    const day = d.getDate();
-    const hh = String(d.getHours()).padStart(2, "0");
-    const mm = String(d.getMinutes()).padStart(2, "0");
-    return tr("{0}月{1}日 {2}:{3}", m, day, hh, mm);
+  const ms = ev.ts ? ev.ts * 1000 : NaN;
+  if (Number.isFinite(ms) && ms > 0) {
+    const p = eventTimeParts(ms);
+    return tr("{0}月{1}日 {2}:{3}", Number(p.month), Number(p.day), p.hour, p.minute);
   }
   return ev.time?.slice(5, 16) || "-";
 }
