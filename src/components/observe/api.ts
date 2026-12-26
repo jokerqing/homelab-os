@@ -4,7 +4,7 @@ import { networkChange } from "../../engine/networkChange";
 import { whileVisible } from "../../engine/visiblePolling";
 import { expectObject, httpGet, httpPost, HttpError } from "../../lib/http";
 import { withConfirm } from "../../lib/confirm";
-import { fmtBytes } from "../../lib/format";
+import { fmtBytes, shanghaiParts } from "../../lib/format";
 
 export type HealthWindow = "1h" | "1d" | "1w" | "1m";
 export const HEALTH_WINDOWS: ReadonlyArray<{ value: HealthWindow; label: string; span: string }> = [
@@ -256,11 +256,9 @@ export function useObserved<T>(
 export { fmtBytes };
 
 export function bucketLabel(ts: number, stepSec: number): string {
-  const d = new Date(ts * 1000);
   const two = (n: number) => String(n).padStart(2, "0");
-  const fmt = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })
-    .formatToParts(d).reduce<Record<string, string>>((acc, p) => ((acc[p.type] = p.value), acc), {});
-  if (stepSec >= 86400) return `${fmt.month}/${fmt.day}`;
-  if (stepSec > 3600) return tr("{0}/{1} {2}时", fmt.month, fmt.day, two(Number(fmt.hour) % 24));
-  return `${two(Number(fmt.hour) % 24)}:${fmt.minute}`;
+  const p = shanghaiParts(ts * 1000);
+  if (stepSec >= 86400) return `${p.month}/${p.day}`;
+  if (stepSec > 3600) return tr("{0}/{1} {2}时", p.month, p.day, two(p.hour));
+  return `${two(p.hour)}:${two(p.minute)}`;
 }

@@ -101,49 +101,63 @@ export function fmtCount(n: number | undefined | null): string {
 
 export const DISPLAY_TIME_ZONE = "Asia/Shanghai";
 
-const SH_CLOCK_FMT = new Intl.DateTimeFormat("zh-CN", {
-  timeZone: DISPLAY_TIME_ZONE,
-  hour: "2-digit",
-  minute: "2-digit",
-  second: "2-digit",
-  hourCycle: "h23",
-});
+const SHANGHAI_OFFSET_MS = 8 * 3600 * 1000;
+const pad2 = (n: number) => String(n).padStart(2, "0");
 
-const SH_DATETIME_FMT = new Intl.DateTimeFormat("zh-CN", {
-  timeZone: DISPLAY_TIME_ZONE,
-  month: "2-digit",
-  day: "2-digit",
-  hour: "2-digit",
-  minute: "2-digit",
-  second: "2-digit",
-  hourCycle: "h23",
-});
+export interface ShanghaiDateParts {
+  year: number;
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+  second: number;
+}
 
-function formatParts(fmt: Intl.DateTimeFormat, tsMs: number): Record<string, string> {
-  const map: Record<string, string> = {};
-  for (const part of fmt.formatToParts(tsMs)) {
-    if (part.type !== "literal") map[part.type] = part.value;
-  }
-  return map;
+export function shanghaiParts(tsMs: number): ShanghaiDateParts {
+  const totalSec = Math.floor((tsMs + SHANGHAI_OFFSET_MS) / 1000);
+  const second = ((totalSec % 60) + 60) % 60;
+  const totalMin = Math.floor(totalSec / 60);
+  const minute = ((totalMin % 60) + 60) % 60;
+  const totalHours = Math.floor(totalMin / 60);
+  const hour = ((totalHours % 24) + 24) % 24;
+  const days = Math.floor(totalHours / 24);
+  // Howard Hinnant civil_from_days (exact Gregorian calendar, zero Date/Intl calls).
+  const z = days + 719468;
+  const era = Math.floor((z >= 0 ? z : z - 146096) / 146097);
+  const doe = z - era * 146097;
+  const yoe = Math.floor((doe - Math.floor(doe / 1460) + Math.floor(doe / 36524) - Math.floor(doe / 146096)) / 365);
+  const y = yoe + era * 400;
+  const doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100));
+  const mp = Math.floor((5 * doy + 2) / 153);
+  const day = doy - Math.floor((153 * mp + 2) / 5) + 1;
+  const month = mp + (mp < 10 ? 3 : -9);
+  const year = y + (month <= 2 ? 1 : 0);
+  return { year, month, day, hour, minute, second };
 }
 
 export function formatClock(tsMs: number | undefined | null): string {
   if (!isValidNum(tsMs) || tsMs <= 0) return DASH;
-  const p = formatParts(SH_CLOCK_FMT, tsMs);
-  return `${p.hour}:${p.minute}:${p.second}`;
+  const p = shanghaiParts(tsMs);
+  return `${pad2(p.hour)}:${pad2(p.minute)}:${pad2(p.second)}`;
 }
 
 export function formatChartClock(tsMs: number | undefined | null): string {
   if (!isValidNum(tsMs) || tsMs < 0) return "";
-  const p = formatParts(SH_CLOCK_FMT, tsMs);
-  return `${p.hour}:${p.minute}:${p.second}`;
+  const p = shanghaiParts(tsMs);
+  return `${pad2(p.hour)}:${pad2(p.minute)}:${pad2(p.second)}`;
+}
+
+export function formatClockHM(tsMs: number | undefined | null): string {
+  if (!isValidNum(tsMs) || tsMs < 0) return "";
+  const p = shanghaiParts(tsMs);
+  return `${pad2(p.hour)}:${pad2(p.minute)}`;
 }
 
 export function fmtTime(ms: number | undefined | null, withDate = true): string {
   if (!isValidNum(ms) || ms <= 0) return DASH;
   if (!withDate) return formatClock(ms);
-  const p = formatParts(SH_DATETIME_FMT, ms);
-  return `${p.month}-${p.day} ${p.hour}:${p.minute}:${p.second}`;
+  const p = shanghaiParts(ms);
+  return `${pad2(p.month)}-${pad2(p.day)} ${pad2(p.hour)}:${pad2(p.minute)}:${pad2(p.second)}`;
 }
 
 export function fmtUptimeZh(sec: number | undefined | null): string {

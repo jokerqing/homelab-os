@@ -1,5 +1,5 @@
 import { tr } from "../i18n/index.ts";
-import { DISPLAY_TIME_ZONE, fmtBytes, isValidNum } from "../lib/format.ts";
+import { formatClockHM, fmtBytes, isValidNum } from "../lib/format.ts";
 import { groupKey } from "./groupKey.ts";
 import { isExpandedGroup, isHiddenGroup } from "./siteHints.ts";
 import type { NetworkSnapshot, ProxyGroup, RateSample } from "../types/network.ts";
@@ -155,18 +155,12 @@ export function rateWindow(samples: RateSample[], at: number, width: number) {
   };
 }
 
-const HOUR_LABEL_FMT = new Intl.DateTimeFormat("zh-CN", {
-  timeZone: DISPLAY_TIME_ZONE,
-  hour: "2-digit",
-  minute: "2-digit",
-  hourCycle: "h23",
-});
 const hourLabelCache = new Map<number, string>();
 
 function formatHourBucketLabel(hourBucket: number): string {
   const cached = hourLabelCache.get(hourBucket);
   if (cached !== undefined) return cached;
-  const label = HOUR_LABEL_FMT.format(hourBucket * 3600000);
+  const label = formatClockHM(hourBucket * 3600000);
   if (hourLabelCache.size >= 128) hourLabelCache.clear();
   hourLabelCache.set(hourBucket, label);
   return label;
