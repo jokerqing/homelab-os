@@ -2622,4 +2622,10 @@ export const EN: Record<string, string> = {
   "平均延迟": "Avg RTT",
   "抖动": "Jitter",
   "端到端 HTTP 204 探测": "End-to-end HTTP 204 probe",
+  "执行平面": "Plane",
+  "命中": "Hits",
+  "已锁定": "Locked",
+  "内网 {0} 台 · IoT {1} 台": "LAN {0} / IoT {1}",
+  "源 IP（可选）": "Source IP (optional)",
+  "目标 IP（可选）": "Target IP (optional)",
 };

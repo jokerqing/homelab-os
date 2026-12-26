@@ -69,11 +69,19 @@ export interface ZoneFirewallRule {
   builtin?: boolean;
   kernelEnforced?: boolean;
   hits?: number;
+  plane?: "ros-filter" | "ros-mangle" | "dae" | "nft";
+  locked?: boolean;
+  sourceIp?: string;
+  targetIp?: string;
 }
 
 export interface ZoneFirewallResponse {
   rules: ZoneFirewallRule[];
   iotCount: number;
+  internalCount?: number;
+  zoneLabels?: Record<string, string>;
+  engineMode?: string;
+  writeEnabled?: boolean;
 }
 
 export async function fetchObservePings(signal?: AbortSignal): Promise<PingProbeItem[] | null> {
@@ -261,12 +269,24 @@ export async function mutateZoneFirewall(payload: {
   action: "toggle" | "add" | "delete";
   id?: string;
   enabled?: boolean;
-  rule?: Omit<ZoneFirewallRule, "id" | "enabled" | "builtin" | "hits">;
-}): Promise<{ ok: boolean; rules?: ZoneFirewallRule[]; nftApplied?: boolean; nftMessage?: string; error?: string }> {
+  rule?: Omit<ZoneFirewallRule, "id" | "enabled" | "builtin" | "hits" | "kernelEnforced" | "locked">;
+}): Promise<{
+  ok: boolean;
+  rules?: ZoneFirewallRule[];
+  iotCount?: number;
+  internalCount?: number;
+  zoneLabels?: Record<string, string>;
+  nftApplied?: boolean;
+  nftMessage?: string;
+  error?: string;
+}> {
   try {
     const res = await httpPost<{
       ok?: boolean;
       rules?: ZoneFirewallRule[];
+      iotCount?: number;
+      internalCount?: number;
+      zoneLabels?: Record<string, string>;
       nftApplied?: boolean;
       nftMessage?: string;
       error?: string;

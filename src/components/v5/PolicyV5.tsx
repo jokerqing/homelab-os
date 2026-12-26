@@ -39,6 +39,8 @@ export function PolicyV5({ snap, subTab, initialMac = "", onSubTabChange }: Poli
   const [zoneRead, setZoneRead] = useState<"loading" | "ok" | "failed">("loading");
   const [zoneRules, setZoneRules] = useState<ZoneFirewallRule[]>([]);
   const [iotCount, setIotCount] = useState(0);
+  const [internalCount, setInternalCount] = useState<number | undefined>(undefined);
+  const [zoneLabels, setZoneLabels] = useState<Record<string, string> | undefined>(undefined);
   const [selectedMac, setSelectedMac] = useState(() => initialMac.toUpperCase());
 
   const source = useDevicePolicies(subTab !== "zones");
@@ -51,6 +53,8 @@ export function PolicyV5({ snap, subTab, initialMac = "", onSubTabChange }: Poli
       setZoneRead("ok");
       setZoneRules(z.rules);
       setIotCount(z.iotCount);
+      setInternalCount(z.internalCount);
+      setZoneLabels(z.zoneLabels);
     } else {
       setZoneRead("failed");
     }
@@ -118,7 +122,14 @@ export function PolicyV5({ snap, subTab, initialMac = "", onSubTabChange }: Poli
           mobilePolicyNav={mobilePolicyNav}
           zoneRules={zoneRules}
           iotCount={iotCount}
-          onZoneRulesChange={setZoneRules}
+          internalCount={internalCount}
+          zoneLabels={zoneLabels}
+          onZoneRulesChange={(rules, counts) => {
+            setZoneRules(rules);
+            if (counts?.iotCount != null) setIotCount(counts.iotCount);
+            if (counts?.internalCount != null) setInternalCount(counts.internalCount);
+            if (counts?.zoneLabels) setZoneLabels(counts.zoneLabels);
+          }}
         />
       </div>
     );

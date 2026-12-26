@@ -121,6 +121,26 @@ export function zoneState(rule: ZoneFirewallRule): string {
   return rule.kernelEnforced === true ? tr("已生效") : tr("待核实");
 }
 
+export function planeBadgeMeta(plane?: ZoneFirewallRule["plane"]): { label: string; cls: string } {
+  switch (plane) {
+    case "ros-filter":
+      return { label: "ROS Filter", cls: "bg-[var(--u5-subtle)] text-[var(--u5-ink-2)]" };
+    case "ros-mangle":
+      return { label: "ROS Mangle", cls: "bg-[var(--u5-warn-soft)] text-[var(--u5-warn)]" };
+    case "dae":
+      return { label: "DAE eBPF", cls: "bg-[var(--u5-blue-soft)] text-[var(--u5-blue)]" };
+    default:
+      return { label: "nftables", cls: "bg-[var(--u5-subtle)] text-[var(--u5-ink-3)]" };
+  }
+}
+
+export function formatRuleHits(hits?: number): string {
+  if (typeof hits !== "number" || !Number.isFinite(hits) || hits <= 0) return "—";
+  if (hits >= 1_000_000) return `${(hits / 1_000_000).toFixed(1)}M`;
+  if (hits >= 1_000) return `${(hits / 1_000).toFixed(1)}K`;
+  return String(Math.round(hits));
+}
+
 export function noticeClass(tone: PolicyNotice["tone"]): string {
   if (tone === "err") return "bg-[var(--u5-bad-soft)] text-[var(--u5-bad)]";
   if (tone === "warn") return "bg-[var(--u5-warn-soft)] text-[var(--u5-warn)]";

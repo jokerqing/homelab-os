@@ -107,7 +107,7 @@ func (c *Client) GetJSON(ctx context.Context, path string, dst any) error {
 	return c.doJSON(ctx, http.MethodGet, path, nil, dst)
 }
 
-// PostJSON issues a read-only POST query (such as /interface/ethernet/monitor with once=true).
+// PostJSON issues a POST request to /rest/<path> with optional JSON body.
 func (c *Client) PostJSON(ctx context.Context, path string, body, dst any) error {
 	var raw []byte
 	if body != nil {
@@ -118,6 +118,37 @@ func (c *Client) PostJSON(ctx context.Context, path string, body, dst any) error
 		}
 	}
 	return c.doJSON(ctx, http.MethodPost, path, raw, dst)
+}
+
+// PutJSON issues a PUT request to /rest/<path> (used by RouterOS v7 REST to add records).
+func (c *Client) PutJSON(ctx context.Context, path string, body, dst any) error {
+	var raw []byte
+	if body != nil {
+		var err error
+		raw, err = json.Marshal(body)
+		if err != nil {
+			return fmt.Errorf("routeros: marshal %s: %w", path, err)
+		}
+	}
+	return c.doJSON(ctx, http.MethodPut, path, raw, dst)
+}
+
+// PatchJSON issues a PATCH request to /rest/<path> to update an existing RouterOS record.
+func (c *Client) PatchJSON(ctx context.Context, path string, body, dst any) error {
+	var raw []byte
+	if body != nil {
+		var err error
+		raw, err = json.Marshal(body)
+		if err != nil {
+			return fmt.Errorf("routeros: marshal %s: %w", path, err)
+		}
+	}
+	return c.doJSON(ctx, http.MethodPatch, path, raw, dst)
+}
+
+// Delete issues a DELETE request to /rest/<path>.
+func (c *Client) Delete(ctx context.Context, path string) error {
+	return c.doJSON(ctx, http.MethodDelete, path, nil, nil)
 }
 
 func (c *Client) doJSON(ctx context.Context, method, path string, body []byte, dst any) error {
@@ -150,6 +181,21 @@ func (c *Client) doJSON(ctx context.Context, method, path string, body []byte, d
 		return fmt.Errorf("routeros: response too large for %s", rel)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		var apiErr struct {
+			Detail  string `json:"detail"`
+			Message string `json:"message"`
+		}
+		reason := ""
+		if json.Unmarshal(data, &apiErr) == nil {
+			if d := strings.TrimSpace(apiErr.Detail); d != "" {
+				reason = d
+			} else if m := strings.TrimSpace(apiErr.Message); m != "" {
+				reason = m
+			}
+		}
+		if reason != "" {
+			return fmt.Errorf("routeros: %s returned HTTP %d: %s", rel, resp.StatusCode, reason)
+		}
 		return fmt.Errorf("routeros: %s returned HTTP %d", rel, resp.StatusCode)
 	}
 	if dst == nil {

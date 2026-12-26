@@ -31,6 +31,10 @@ type ZoneFirewallRule struct {
 	Builtin        bool   `json:"builtin,omitempty"`
 	KernelEnforced bool   `json:"kernelEnforced"`
 	Hits           int64  `json:"hits,omitempty"`
+	Plane          string `json:"plane,omitempty"` // "ros-filter" | "ros-mangle" | "dae"
+	Locked         bool   `json:"locked,omitempty"`
+	SourceIP       string `json:"sourceIp,omitempty"`
+	TargetIP       string `json:"targetIp,omitempty"`
 }
 
 // ZoneFirewallStore persists zone firewall rules.

@@ -9,7 +9,9 @@ import {
   ZONES,
   displayProtoPort,
   displayZoneRuleName,
+  formatRuleHits,
   noticeClass,
+  planeBadgeMeta,
   summarizeCell,
   zoneActionBadgeClass,
   zoneActionLabel,
@@ -128,12 +130,20 @@ function ZoneMatrixMobile({
                       >
                         {zoneState(r)}
                       </span>
+                      <span className={`u5-badge rounded-[var(--u5-r-xs)] px-1.5 py-0.5 text-[length:var(--u5-fs-xs)] font-medium ${planeBadgeMeta(r.plane).cls}`}>
+                        {planeBadgeMeta(r.plane).label}
+                      </span>
                       <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{displayProtoPort(r)}</span>
+                      {typeof r.hits === "number" && r.hits > 0 && (
+                        <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+                          {formatRuleHits(r.hits)}
+                        </span>
+                      )}
                     </div>
                   </div>
                   <ToggleSwitch
                     checked={r.enabled}
-                    disabled={busyZone}
+                    disabled={busyZone || Boolean(r.locked)}
                     ariaLabel={tr("{0} 配置，{1}", ruleName, zoneState(r))}
                     onChange={() => onToggleRule(r)}
                   />
@@ -227,8 +237,10 @@ function ZoneRuleTable({
           <tr>
             <th>{tr("规则名称")}</th>
             {!hasSelectedPair && <th>{tr("域对方向")}</th>}
+            <th>{tr("执行平面")}</th>
             <th>{tr("动作")}</th>
             <th>{tr("协议与端口")}</th>
+            <th className="text-right">{tr("命中")}</th>
             <th>{tr("状态")}</th>
             <th className="text-right">{tr("开关")}</th>
           </tr>
@@ -236,21 +248,36 @@ function ZoneRuleTable({
         <tbody>
           {pairRules.length === 0 ? (
             <tr>
-              <td colSpan={hasSelectedPair ? 5 : 6} className="py-6 text-center text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">
+              <td colSpan={hasSelectedPair ? 7 : 8} className="py-6 text-center text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">
                 {tr("按默认策略转发")}
               </td>
             </tr>
           ) : (
             pairRules.map((r) => {
               const ruleName = displayZoneRuleName(r);
+              const plane = planeBadgeMeta(r.plane);
               return (
                 <tr key={r.id}>
-                  <td className="font-medium text-[var(--u5-ink)]">{ruleName}</td>
+                  <td className="font-medium text-[var(--u5-ink)]">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span>{ruleName}</span>
+                      {r.locked && (
+                        <span className="u5-badge rounded-[var(--u5-r-xs)] bg-[var(--u5-subtle)] px-1.5 py-0.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+                          {tr("已锁定")}
+                        </span>
+                      )}
+                    </div>
+                  </td>
                   {!hasSelectedPair && (
                     <td className="u5-mono text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-2)]">
                       {zoneShortZh(r.srcZone)} → {zoneShortZh(r.dstZone)}
                     </td>
                   )}
+                  <td>
+                    <span className={`u5-badge rounded-[var(--u5-r-xs)] px-2 py-0.5 text-[length:var(--u5-fs-xs)] font-medium ${plane.cls}`}>
+                      {plane.label}
+                    </span>
+                  </td>
                   <td>
                     <span
                       className={`u5-badge rounded-[var(--u5-r-xs)] px-2 py-0.5 text-[length:var(--u5-fs-xs)] font-medium ${zoneActionBadgeClass(r.action)}`}
@@ -259,6 +286,7 @@ function ZoneRuleTable({
                     </span>
                   </td>
                   <td className="u5-mono text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-2)]">{displayProtoPort(r)}</td>
+                  <td className="u5-mono text-right text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-2)]">{formatRuleHits(r.hits)}</td>
                   <td>
                     <span
                       className={`u5-badge rounded-[var(--u5-r-xs)] px-2 py-0.5 text-[length:var(--u5-fs-xs)] font-medium ${zoneStatusBadgeClass(zoneStatusTone(r))}`}
@@ -280,7 +308,7 @@ function ZoneRuleTable({
                       )}
                       <ToggleSwitch
                         checked={r.enabled}
-                        disabled={busyZone}
+                        disabled={busyZone || Boolean(r.locked)}
                         ariaLabel={tr("{0} 配置，{1}", ruleName, zoneState(r))}
                         onChange={() => onToggleRule(r)}
                       />
@@ -301,7 +329,12 @@ interface ZoneMatrixTabProps {
   mobilePolicyNav: ReactNode;
   zoneRules: ZoneFirewallRule[];
   iotCount: number;
-  onZoneRulesChange: (rules: ZoneFirewallRule[]) => void;
+  internalCount?: number;
+  zoneLabels?: Record<string, string>;
+  onZoneRulesChange: (
+    rules: ZoneFirewallRule[],
+    meta?: { iotCount?: number; internalCount?: number; zoneLabels?: Record<string, string> },
+  ) => void;
 }
 
 export function ZoneMatrixTab({
@@ -309,6 +342,8 @@ export function ZoneMatrixTab({
   mobilePolicyNav,
   zoneRules,
   iotCount,
+  internalCount,
+  zoneLabels,
   onZoneRulesChange,
 }: ZoneMatrixTabProps) {
   const [selectedPair, setSelectedPair] = useState<{ src: ZoneId | null; dst: ZoneId | null }>({
@@ -318,10 +353,20 @@ export function ZoneMatrixTab({
   const [zoneNotice, setZoneNotice] = useState<PolicyNotice | null>(null);
   const [busyZone, setBusyZone] = useState(false);
   const [showAddZone, setShowAddZone] = useState(false);
-  const [draft, setDraft] = useState<{ name: string; action: ZoneFirewallRule["action"]; protoPort: string }>({
+  const [draft, setDraft] = useState<{
+    name: string;
+    action: ZoneFirewallRule["action"];
+    protoPort: string;
+    plane: "ros-filter" | "dae";
+    sourceIp: string;
+    targetIp: string;
+  }>({
     name: "",
     action: "block",
     protoPort: "ALL",
+    plane: "ros-filter",
+    sourceIp: "",
+    targetIp: "",
   });
   useDeferPageUpdate(showAddZone || busyZone);
 
@@ -340,7 +385,7 @@ export function ZoneMatrixTab({
     try {
       const res = await mutateZoneFirewall({ action: "toggle", id: rule.id, enabled: !rule.enabled });
       if (res.ok && res.rules) {
-        onZoneRulesChange(res.rules);
+        onZoneRulesChange(res.rules, { iotCount: res.iotCount, internalCount: res.internalCount, zoneLabels: res.zoneLabels });
         setZoneNotice({ tone: res.nftApplied ? "ok" : "warn", text: res.nftMessage || tr("已保存，请核对下发状态") });
       } else {
         setZoneNotice({ tone: "err", text: res.error || tr("更新失败") });
@@ -363,11 +408,14 @@ export function ZoneMatrixTab({
           name: draft.name.trim(),
           action: draft.action,
           protoPort: draft.protoPort.trim() || "ALL",
+          plane: draft.plane,
+          sourceIp: draft.sourceIp.trim() || undefined,
+          targetIp: draft.targetIp.trim() || undefined,
         },
       });
       if (res.ok && res.rules) {
-        onZoneRulesChange(res.rules);
-        setDraft((prev) => ({ ...prev, name: "", protoPort: "ALL" }));
+        onZoneRulesChange(res.rules, { iotCount: res.iotCount, internalCount: res.internalCount, zoneLabels: res.zoneLabels });
+        setDraft((prev) => ({ ...prev, name: "", protoPort: "ALL", sourceIp: "", targetIp: "" }));
         setShowAddZone(false);
         setZoneNotice({ tone: res.nftApplied ? "ok" : "warn", text: res.nftMessage || tr("已保存，请核对下发状态") });
       } else {
@@ -384,7 +432,7 @@ export function ZoneMatrixTab({
     try {
       const res = await mutateZoneFirewall({ action: "delete", id });
       if (res.ok && res.rules) {
-        onZoneRulesChange(res.rules);
+        onZoneRulesChange(res.rules, { iotCount: res.iotCount, internalCount: res.internalCount, zoneLabels: res.zoneLabels });
         setZoneNotice({ tone: res.nftApplied ? "ok" : "warn", text: res.nftMessage || tr("已删除自定义规则") });
       } else {
         setZoneNotice({ tone: "err", text: res.error || tr("删除失败") });
@@ -417,7 +465,7 @@ export function ZoneMatrixTab({
         <div className="flex items-center gap-3">
           <span className="text-[length:var(--u5-fs-lg)] font-semibold text-[var(--u5-ink)]">{tr("安全域防火墙矩阵")}</span>
           <span className="u5-mono text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">
-            {tr("已标记 IoT {0} 台", iotCount)}
+            {internalCount != null ? tr("内网 {0} 台 · IoT {1} 台", internalCount, iotCount) : tr("已标记 IoT {0} 台", iotCount)}
           </span>
           {zoneNotice && (
             <span className={`rounded-[var(--u5-r-xs)] px-2.5 py-1 text-[length:var(--u5-fs-sm)] font-medium ${noticeClass(zoneNotice.tone)}`}>
@@ -475,7 +523,7 @@ export function ZoneMatrixTab({
               <tr key={src.id}>
                 <th className="rounded-[var(--u5-r-sm)] bg-[var(--u5-subtle)] px-3 py-1.5 text-left">
                   <div className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">{src.label}</div>
-                  <div className="text-[length:var(--u5-fs-xs)] font-normal text-[var(--u5-ink-3)]">{src.sub}</div>
+                  <div className="text-[length:var(--u5-fs-xs)] font-normal text-[var(--u5-ink-3)]">{zoneLabels?.[src.id] || src.sub}</div>
                 </th>
                 {ZONES.map((dst) => {
                   const info = summarizeCell(src.id, dst.id, zoneRules);
@@ -561,6 +609,30 @@ export function ZoneMatrixTab({
             onChange={(e) => setDraft((prev) => ({ ...prev, protoPort: e.target.value }))}
             placeholder={tr("协议/端口 (如 TCP 443)")}
             className="u5-input u5-mono !w-40"
+          />
+          <UniFiSelect
+            value={draft.plane}
+            onChange={(plane) => setDraft((prev) => ({ ...prev, plane }))}
+            ariaLabel={tr("执行平面")}
+            className="w-[140px]"
+            options={[
+              { value: "ros-filter", label: "ROS Filter" },
+              { value: "dae", label: "DAE eBPF" },
+            ]}
+          />
+          <input
+            type="text"
+            value={draft.sourceIp}
+            onChange={(e) => setDraft((prev) => ({ ...prev, sourceIp: e.target.value }))}
+            placeholder={tr("源 IP（可选）")}
+            className="u5-input u5-mono !w-36"
+          />
+          <input
+            type="text"
+            value={draft.targetIp}
+            onChange={(e) => setDraft((prev) => ({ ...prev, targetIp: e.target.value }))}
+            placeholder={tr("目标 IP（可选）")}
+            className="u5-input u5-mono !w-36"
           />
           <button type="submit" className="u5-btn u5-btn-primary">
             {tr("保存规则")}

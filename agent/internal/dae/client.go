@@ -84,6 +84,58 @@ func FetchGeoIP(ctx context.Context, cfg Config, ifModifiedSince string) ([]byte
 	return data, lastMod, resp.StatusCode, nil
 }
 
+// PolicyRule represents one homelab-os managed routing rule inside DAE config.
+type PolicyRule struct {
+	ID      string `json:"id"`
+	Enabled bool   `json:"enabled"`
+	Comment string `json:"comment,omitempty"`
+	Expr    string `json:"expr"`
+	Target  string `json:"target"`
+}
+
+// PolicyRulesResponse is returned by GET/POST /dae/v1/policy-rules.
+type PolicyRulesResponse struct {
+	OK            bool         `json:"ok"`
+	Message       string       `json:"message,omitempty"`
+	Error         string       `json:"error,omitempty"`
+	QuicBlocked   bool         `json:"quicBlocked"`
+	QuicRuleFound bool         `json:"quicRuleFound"`
+	DaeOnline     bool         `json:"daeOnline"`
+	TCXEquivalent bool         `json:"tcxEquivalent"`
+	Groups        []string     `json:"groups,omitempty"`
+	Rules         []PolicyRule `json:"rules"`
+}
+
+// FetchPolicyRules reads live DAE ZBF policy state from /dae/v1/policy-rules.
+func FetchPolicyRules(ctx context.Context, cfg Config) (PolicyRulesResponse, int, error) {
+	data, code, err := doRequest(ctx, cfg, http.MethodGet, "/dae/v1/policy-rules", nil)
+	if err != nil {
+		return PolicyRulesResponse{}, code, err
+	}
+	var out PolicyRulesResponse
+	if err := json.Unmarshal(data, &out); err != nil {
+		return PolicyRulesResponse{}, code, err
+	}
+	return out, code, nil
+}
+
+// MutatePolicyRule submits a policy rule mutation to POST /dae/v1/policy-rules.
+func MutatePolicyRule(ctx context.Context, cfg Config, payload map[string]any) (PolicyRulesResponse, int, error) {
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return PolicyRulesResponse{}, 0, err
+	}
+	data, code, err := doRequest(ctx, cfg, http.MethodPost, "/dae/v1/policy-rules", body)
+	if err != nil {
+		return PolicyRulesResponse{}, code, err
+	}
+	var out PolicyRulesResponse
+	if err := json.Unmarshal(data, &out); err != nil {
+		return PolicyRulesResponse{}, code, err
+	}
+	return out, code, nil
+}
+
 // RunAction invokes POST /dae/v1/action on the bridge and returns the raw JSON response.
 func RunAction(ctx context.Context, cfg Config, action string) ([]byte, int, error) {
 	body, err := json.Marshal(map[string]string{"action": strings.TrimSpace(action)})

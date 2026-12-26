@@ -28,6 +28,11 @@ type RouterOSConfig struct {
 	LANInterfaces      []string           `json:"lanInterfaces,omitempty"`
 	Ports              []RouterOSPortSpec `json:"ports,omitempty"`
 	ClientSubnets      []string           `json:"clientSubnets,omitempty"`
+	WriteEnabled       bool               `json:"writeEnabled,omitempty"`
+	InternalInterface  string             `json:"internalInterface,omitempty"`
+	IoTInterface       string             `json:"iotInterface,omitempty"`
+	HAHostIP           string             `json:"haHostIp,omitempty"`
+	ZoneLabels         map[string]string  `json:"zoneLabels,omitempty"`
 }
 
 func (s *SiteConfig) normalizeRouterOS() {
@@ -65,6 +70,22 @@ func (s *SiteConfig) normalizeRouterOS() {
 	}
 	rc.LANInterfaces = cleanList(rc.LANInterfaces)
 	rc.ClientSubnets = cleanList(rc.ClientSubnets)
+	rc.InternalInterface = strings.TrimSpace(rc.InternalInterface)
+	if rc.InternalInterface == "" {
+		rc.InternalInterface = "bridge"
+	}
+	rc.IoTInterface = strings.TrimSpace(rc.IoTInterface)
+	rc.HAHostIP = strings.TrimSpace(rc.HAHostIP)
+	if len(rc.ZoneLabels) > 0 {
+		cleaned := make(map[string]string, len(rc.ZoneLabels))
+		for k, v := range rc.ZoneLabels {
+			kk, vv := strings.ToLower(strings.TrimSpace(k)), strings.TrimSpace(v)
+			if kk != "" && vv != "" {
+				cleaned[kk] = vv
+			}
+		}
+		rc.ZoneLabels = cleaned
+	}
 
 	for i := range rc.Ports {
 		rc.Ports[i].ID = strings.TrimSpace(rc.Ports[i].ID)

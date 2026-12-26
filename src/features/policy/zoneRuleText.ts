@@ -2,7 +2,7 @@ import { trServer } from "../../i18n/index.ts";
 import type { ZoneFirewallRule } from "../../engine/policy6Api.ts";
 
 // Built-in rules have fixed ids. Names of the user's own rules stay as written.
-const BUILT_IN_RULE = /^zbf-(?:iot-(?:int-(?:est|ha|drop)|vpn-drop|ext-lim|gw-lim)|vpn-int-ok|ext-gw-drop)$/;
+const BUILT_IN_RULE = /^zbf-(?:iot-(?:int-(?:est|ha|drop)|vpn-drop|ext-(?:lim|bypass)|gw-lim)|vpn-int-ok|ext-(?:gw|int)-drop|int-ext-(?:dae|quic))$/;
 
 export function displayZoneRuleName(rule: Pick<ZoneFirewallRule, "id" | "name" | "action">): string {
   if (!BUILT_IN_RULE.test(rule.id)) return rule.name;

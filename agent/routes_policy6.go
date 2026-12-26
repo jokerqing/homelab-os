@@ -71,6 +71,10 @@ type ZoneFirewallRule struct {
 	Builtin        bool   `json:"builtin,omitempty"`
 	KernelEnforced bool   `json:"kernelEnforced"`
 	Hits           int64  `json:"hits,omitempty"`
+	Plane          string `json:"plane,omitempty"` // "ros-filter" | "ros-mangle" | "dae"
+	Locked         bool   `json:"locked,omitempty"`
+	SourceIP       string `json:"sourceIp,omitempty"`
+	TargetIP       string `json:"targetIp,omitempty"`
 }
 
 type ZoneFirewallStore struct {
@@ -397,6 +401,10 @@ func (h policy6Routes) handlePolicyZones(w http.ResponseWriter, r *http.Request)
 		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "策略服务未初始化")
 		return
 	}
+	if p6.a != nil && p6.a.sub.ros != nil {
+		h.handlePolicyZonesROS(w, r, p6)
+		return
+	}
 	switch r.Method {
 	case http.MethodGet:
 		p6.mu.Lock()
@@ -407,10 +415,6 @@ func (h policy6Routes) handlePolicyZones(w http.ResponseWriter, r *http.Request)
 			"iotCount": len(p6.collectIoTMACs()),
 		})
 	case http.MethodPost:
-		if p6.a != nil && p6.a.sub.ros != nil {
-			writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeUnavailable, "RouterOS 只读模式下不支持修改底层路由配置")
-			return
-		}
 		var req policyZoneMutation
 		if err := decodeJSONBody(w, r, &req, 8192); err != nil {
 			writeDecodeJSONError(w, err, "无效请求体")
