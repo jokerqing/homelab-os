@@ -141,6 +141,7 @@ type SystemTelemetry struct {
 	TempC          *float64             `json:"tempC"`
 	AuxTempC       *float64             `json:"auxTempC,omitempty"`
 	AuxTempLabel   string               `json:"auxTempLabel,omitempty"`
+	AuxPowerW      *float64             `json:"auxPowerW,omitempty"`
 	CPUPowerW      *float64             `json:"cpuPowerW,omitempty"`
 	Load1          *float64             `json:"load1"`
 	LanIP          string               `json:"lanIp,omitempty"`

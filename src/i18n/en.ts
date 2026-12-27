@@ -381,6 +381,7 @@ export const EN: Record<string, string> = {
   // components/clients/ClientUi.tsx
   "有线": "Wired",
   "主路由": "Main router",
+  "{0} 主路由": "{0} Main router",
   "无线 AP": "Wireless AP",
   "复制 {0}": "Copy {0}",
   "关闭{0}": "Close {0}",

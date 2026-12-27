@@ -39,7 +39,7 @@ test("desktop keeps its header, mobile keeps navigation, and scrolling stays nat
 
   const dualTempSnap = mergeLiveTelemetry(snap, {
     timestamp: 3000,
-    system: { host: "gw", osVersion: "RouterOS", tempC: 53, auxTempC: 47, auxTempLabel: "88.2" },
+    system: { host: "gw", osVersion: "RouterOS", lanIp: "192.0.2.1", tempC: 53, cpuPowerW: 15.3, auxTempC: 47, auxTempLabel: "88.2", auxPowerW: 0.8 },
     ports: [],
     clients: [],
     tailscale: {
@@ -61,6 +61,7 @@ test("desktop keeps its header, mobile keeps navigation, and scrolling stays nat
   });
   assert.equal(dualTempSnap.router.auxTempC, 47);
   assert.equal(dualTempSnap.router.auxTempLabel, "88.2");
+  assert.equal(dualTempSnap.router.auxPowerW, 0.8);
   assert.equal(dualTempSnap.tailscale.exitNodeOption, true);
   assert.equal(dualTempSnap.tailscale.ip, "100.64.0.10");
   assert.equal(dualTempSnap.tailscale.nodeLanIp, "198.51.100.16");
@@ -75,10 +76,13 @@ test("desktop keeps its header, mobile keeps navigation, and scrolling stays nat
     onSearchGo: () => {},
     children: "正文",
   }));
-  assert.match(dualHome, /主路由/);
+  assert.match(dualHome, /2\.1 主路由/);
   assert.match(dualHome, /53°C/);
+  assert.match(dualHome, /15\.3W/);
   assert.match(dualHome, /88\.2 旁路由/);
   assert.match(dualHome, /47°C/);
+  assert.match(dualHome, /0\.8W/);
+  assert.ok(dualHome.indexOf("15.3W") < dualHome.indexOf("88.2 旁路由"));
   const css = readFileSync(new URL("../src/index.css", import.meta.url), "utf8");
   assert.match(css, /\*\s*\{\s*scrollbar-width: none/);
   assert.match(css, /\*::-webkit-scrollbar\s*\{\s*display: none/);

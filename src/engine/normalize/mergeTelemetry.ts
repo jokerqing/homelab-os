@@ -156,6 +156,7 @@ export function mergeLiveTelemetry(
     tempC: typeof sys.tempC === "number" && Number.isFinite(sys.tempC) && sys.tempC > 0 ? sys.tempC : undefined,
     auxTempC: typeof sys.auxTempC === "number" && Number.isFinite(sys.auxTempC) && sys.auxTempC > 0 ? sys.auxTempC : undefined,
     auxTempLabel: cleanStr(sys.auxTempLabel) || undefined,
+    auxPowerW: finiteNum(sys.auxPowerW),
     fanRpm: sys.fan?.available === false ? undefined : finiteNum(sys.fanRpm) ?? finiteNum(sys.fan?.rpm),
     fan: sys.fan,
     hardwareIo: sys.hardwareIo,

@@ -95,6 +95,7 @@ func (a *Agent) readSystem(conntrackTotal int) SystemTelemetry {
 		}
 		sys.AuxTempC = readCPUTempCPtr("/sys/class/thermal/thermal_zone*")
 		sys.AuxTempLabel = a.siteConfig().RouterOS.AuxTempLabel
+		sys.AuxPowerW = a.readRaplPowerW()
 		sys.WanAddress = a.rates.wanAddress.Load().Current(sys.WanIP, time.Now())
 		a.rates.mu.Lock()
 		sys.WanLatencyMs, sys.WanHopMs = a.rates.wanLatencies(time.Now())
@@ -210,23 +211,33 @@ func (a *Agent) readSystem(conntrackTotal int) SystemTelemetry {
 		a.rates.mu.Unlock()
 	}
 	out.TempC = readCPUTempCPtr("/sys/class/thermal/thermal_zone*")
-	if b, err := os.ReadFile("/sys/class/powercap/intel-rapl:0/energy_uj"); err == nil {
-		if uj, err := strconv.ParseUint(strings.TrimSpace(string(b)), 10, 64); err == nil {
-			now := time.Now()
-			a.rates.mu.Lock()
-			if !a.rates.prevRaplTime.IsZero() && uj >= a.rates.prevRaplUJ {
-				dt := now.Sub(a.rates.prevRaplTime).Seconds()
-				if dt > 0.2 {
-					w := round1(float64(uj-a.rates.prevRaplUJ) / 1e6 / dt)
-					out.CPUPowerW = &w
-				}
-			}
-			a.rates.prevRaplUJ = uj
-			a.rates.prevRaplTime = now
-			a.rates.mu.Unlock()
+	out.CPUPowerW = a.readRaplPowerW()
+	return out
+}
+
+func (a *Agent) readRaplPowerW() *float64 {
+	b, err := os.ReadFile("/sys/class/powercap/intel-rapl:0/energy_uj")
+	if err != nil {
+		return nil
+	}
+	uj, err := strconv.ParseUint(strings.TrimSpace(string(b)), 10, 64)
+	if err != nil {
+		return nil
+	}
+	now := time.Now()
+	var power *float64
+	a.rates.mu.Lock()
+	if !a.rates.prevRaplTime.IsZero() && uj >= a.rates.prevRaplUJ {
+		dt := now.Sub(a.rates.prevRaplTime).Seconds()
+		if dt > 0.2 {
+			w := round1(float64(uj-a.rates.prevRaplUJ) / 1e6 / dt)
+			power = &w
 		}
 	}
-	return out
+	a.rates.prevRaplUJ = uj
+	a.rates.prevRaplTime = now
+	a.rates.mu.Unlock()
+	return power
 }
 
 // readCPUTempCPtr reads only an explicit CPU package thermal zone; if absent or unreadable,

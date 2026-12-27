@@ -102,6 +102,23 @@ function HalfMoonIcon({ size = 15 }: { size?: number }) {
   );
 }
 
+function shortenIpForPill(ip?: string, referenceLabel?: string): string {
+  const trimmed = (ip ?? "").trim();
+  const parts = trimmed.split(".");
+  if (parts.length !== 4 || parts.some((p) => !/^\d+$/.test(p))) return "";
+  const refIp = (referenceLabel ?? "").trim().match(/^\d+(?:\.\d+){0,3}/)?.[0] ?? "";
+  const refOctets = refIp ? refIp.split(".").length : 2;
+  if (refOctets >= 4) return trimmed;
+  if (refOctets === 3) return parts.slice(1).join(".");
+  if (refOctets === 1) return parts[3];
+  return `${parts[2]}.${parts[3]}`;
+}
+
+function formatMainRouterLabel(gatewayIp?: string, auxLabel?: string): string {
+  const shortIp = shortenIpForPill(gatewayIp, auxLabel);
+  return shortIp ? tr("{0} 主路由", shortIp) : tr("主路由");
+}
+
 function formatAuxTempLabel(raw?: string): string {
   const label = (raw ?? "").trim();
   if (!label) return tr("旁路由");
@@ -254,10 +271,12 @@ export function UniFiShell({
     };
   }, [compact]);
 
+  const rawGatewayIp = snap ? snap.router.gatewayIp : shellTelemetry.gatewayIp;
   const rawTempC = snap ? snap.router.tempC : shellTelemetry.routerTempC;
   const rawAuxTempC = snap ? snap.router.auxTempC : shellTelemetry.auxTempC;
   const rawAuxTempLabel = snap ? snap.router.auxTempLabel : shellTelemetry.auxTempLabel;
   const rawPowerW = snap ? snap.router.cpuPowerW : shellTelemetry.powerWatts;
+  const rawAuxPowerW = snap ? snap.router.auxPowerW : shellTelemetry.auxPowerWatts;
   const tempStr =
     typeof rawTempC === "number" && Number.isFinite(rawTempC) && rawTempC > 0
       ? `${Math.round(rawTempC)}°C`
@@ -266,11 +285,18 @@ export function UniFiShell({
     typeof rawAuxTempC === "number" && Number.isFinite(rawAuxTempC) && rawAuxTempC > 0
       ? `${Math.round(rawAuxTempC)}°C`
       : "";
+  const mainRouterText = formatMainRouterLabel(rawGatewayIp, rawAuxTempLabel);
   const auxTempText = formatAuxTempLabel(rawAuxTempLabel);
   const powerStr =
-    typeof rawPowerW === "number" && Number.isFinite(rawPowerW) && rawPowerW > 0
+    typeof rawPowerW === "number" && Number.isFinite(rawPowerW) && rawPowerW >= 0
       ? `${rawPowerW.toFixed(1)}W`
       : "";
+  const auxPowerStr =
+    typeof rawAuxPowerW === "number" && Number.isFinite(rawAuxPowerW) && rawAuxPowerW >= 0
+      ? `${rawAuxPowerW.toFixed(1)}W`
+      : "";
+  const showMainPill = Boolean(tempStr || powerStr);
+  const showAuxPill = Boolean(auxTempStr || auxPowerStr);
   const resolvedUnreadAlarms =
     unreadAlarms ??
     (snap
@@ -326,27 +352,28 @@ export function UniFiShell({
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5 pr-3">
-          {(tempStr || auxTempStr || powerStr) && (
+          {(showMainPill || showAuxPill) && (
             <button
               type="button"
               onClick={() => onSelectModule("hardware")}
               className="u5-mono mr-1.5 hidden items-center gap-2 rounded-full border border-[var(--u5-hairline)] bg-[var(--u5-subtle)] px-2.5 py-1 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)] transition-colors hover:bg-[var(--u5-hover)] hover:text-[var(--u5-ink)] md:inline-flex"
               title={tr("查看硬件与温控")}
             >
-              {tempStr && (
+              {showMainPill && (
                 <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                  <span className="text-[var(--u5-ink-3)]">{tr("主路由")}</span>
-                  <span className="font-semibold text-[var(--u5-ink)]">{tempStr}</span>
+                  <span className="text-[var(--u5-ink-3)]">{mainRouterText}</span>
+                  {tempStr && <span className="font-semibold text-[var(--u5-ink)]">{tempStr}</span>}
+                  {powerStr && <span className="text-[var(--u5-ink-3)]">{powerStr}</span>}
                 </span>
               )}
-              {tempStr && auxTempStr && <span className="h-3 w-px bg-[var(--u5-hairline)]" aria-hidden="true" />}
-              {auxTempStr && (
+              {showMainPill && showAuxPill && <span className="h-3 w-px bg-[var(--u5-hairline)]" aria-hidden="true" />}
+              {showAuxPill && (
                 <span className="inline-flex items-center gap-1 whitespace-nowrap">
                   <span className="text-[var(--u5-ink-3)]">{auxTempText}</span>
-                  <span className="font-semibold text-[var(--u5-ink)]">{auxTempStr}</span>
+                  {auxTempStr && <span className="font-semibold text-[var(--u5-ink)]">{auxTempStr}</span>}
+                  {auxPowerStr && <span className="text-[var(--u5-ink-3)]">{auxPowerStr}</span>}
                 </span>
               )}
-              {powerStr && <span className="hidden text-[var(--u5-ink-3)] xl:inline">{powerStr}</span>}
             </button>
           )}
 

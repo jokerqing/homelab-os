@@ -184,6 +184,7 @@ export interface LiveTelemetryPayload {
     tempC?: number;
     auxTempC?: number;
     auxTempLabel?: string;
+    auxPowerW?: number;
     cpuPowerW?: number;
     fan?: FanTelemetry;
     fanRpm?: number;
@@ -505,6 +506,7 @@ export function createLiveBaseSnapshot(): NetworkSnapshot {
       tempC: undefined,
       auxTempC: undefined,
       auxTempLabel: undefined,
+      auxPowerW: undefined,
       powerWatts: undefined,
       wanActive: "WAN1",
       wan1DownMbps: undefined,

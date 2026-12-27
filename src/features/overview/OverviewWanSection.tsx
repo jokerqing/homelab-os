@@ -401,9 +401,16 @@ export function OverviewWanSection({
             <div className="flex items-center justify-between gap-3 py-[3px]">
               <span className="shrink-0 whitespace-nowrap text-[var(--u5-ink-2)]">{tr("温度 / 功耗")}</span>
               <span className="u5-mono whitespace-nowrap font-medium text-[var(--u5-ink)]">
-                {typeof snap.router.tempC === "number" && snap.router.tempC > 0 ? `${Math.round(snap.router.tempC)}°C` : "—"}
-                {typeof snap.router.auxTempC === "number" && snap.router.auxTempC > 0 ? ` / ${Math.round(snap.router.auxTempC)}°C` : ""}{" "}
-                {typeof snap.router.cpuPowerW === "number" ? `${snap.router.cpuPowerW.toFixed(1)} W` : ""}
+                {[
+                  [
+                    typeof snap.router.tempC === "number" && snap.router.tempC > 0 ? `${Math.round(snap.router.tempC)}°C` : "",
+                    typeof snap.router.cpuPowerW === "number" && Number.isFinite(snap.router.cpuPowerW) && snap.router.cpuPowerW >= 0 ? `${snap.router.cpuPowerW.toFixed(1)}W` : "",
+                  ].filter(Boolean).join(" "),
+                  [
+                    typeof snap.router.auxTempC === "number" && snap.router.auxTempC > 0 ? `${Math.round(snap.router.auxTempC)}°C` : "",
+                    typeof snap.router.auxPowerW === "number" && Number.isFinite(snap.router.auxPowerW) && snap.router.auxPowerW >= 0 ? `${snap.router.auxPowerW.toFixed(1)}W` : "",
+                  ].filter(Boolean).join(" "),
+                ].filter(Boolean).join(" / ") || "—"}
               </span>
             </div>
             <div className="flex items-center justify-between gap-3 py-[3px]">

@@ -265,10 +265,12 @@ export interface TelemetryControlSlice {
 }
 
 export interface ShellTelemetrySlice {
+  gatewayIp: string;
   routerTempC: number;
   auxTempC: number;
   auxTempLabel: string;
-  powerWatts: number;
+  powerWatts: number | null;
+  auxPowerWatts: number | null;
   unreadAlarms: number;
   freshness: SnapshotFreshness;
 }
@@ -317,6 +319,7 @@ const selectTelemetryControl = (state: TelemetryState): TelemetryControlSlice =>
 });
 
 const selectShellTelemetry = (state: TelemetryState): ShellTelemetrySlice => {
+  const gatewayIp = state.snap.router.gatewayIp ?? "";
   const rawTemp = state.snap.router.tempC;
   const routerTempC =
     typeof rawTemp === "number" && Number.isFinite(rawTemp) && rawTemp > 0 ? Math.round(rawTemp) : 0;
@@ -326,9 +329,14 @@ const selectShellTelemetry = (state: TelemetryState): ShellTelemetrySlice => {
   const auxTempLabel = state.snap.router.auxTempLabel ?? "";
   const rawPower = state.snap.router.cpuPowerW;
   const powerWatts =
-    typeof rawPower === "number" && Number.isFinite(rawPower) && rawPower > 0
+    typeof rawPower === "number" && Number.isFinite(rawPower) && rawPower >= 0
       ? Math.round(rawPower * 10) / 10
-      : 0;
+      : null;
+  const rawAuxPower = state.snap.router.auxPowerW;
+  const auxPowerWatts =
+    typeof rawAuxPower === "number" && Number.isFinite(rawAuxPower) && rawAuxPower >= 0
+      ? Math.round(rawAuxPower * 10) / 10
+      : null;
   let unreadAlarms = 0;
   for (const event of state.snap.systemEvents) {
     if (event.severity === "warning" || event.severity === "critical") {
@@ -336,10 +344,12 @@ const selectShellTelemetry = (state: TelemetryState): ShellTelemetrySlice => {
     }
   }
   return {
+    gatewayIp,
     routerTempC,
     auxTempC,
     auxTempLabel,
     powerWatts,
+    auxPowerWatts,
     unreadAlarms,
     freshness: state.snap.freshness,
   };

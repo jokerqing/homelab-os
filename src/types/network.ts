@@ -470,6 +470,7 @@ export interface NetworkSnapshot {
     tempC?: number;
     auxTempC?: number;
     auxTempLabel?: string;
+    auxPowerW?: number;
     fanRpm?: number;
     fan?: FanTelemetry;
     hardwareIo?: HardwareIOTelemetry;
