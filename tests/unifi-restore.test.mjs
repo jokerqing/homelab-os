@@ -388,9 +388,15 @@ test("speed dial keeps the measured download on completion, including real zero 
 
 test("rate charts and tiny network charts draw uploads above zero and downloads below, even with one sample", async () => {
   const { DualAreaChart, InlineSparkline, rateSpanLabel } = await component("v5/UniFiPrimitives");
+  const { sliceProxyLiveWindow } = await vite.ssrLoadModule("/src/features/proxy/ProxyHelpers.ts");
   assert.equal(rateSpanLabel([{ at:1000 }, { at:719000 }]), "近 12 分钟");
   assert.equal(rateSpanLabel([{ at:2000 }, { at:42000 }]), "近 40 秒");
   assert.equal(rateSpanLabel([]), "");
+  const jittered = Array.from({ length: 1200 }, (_, i) => ({ at: 1_700_000_000_000 + i * 2058, up: 1, down: 2 }));
+  assert.equal(rateSpanLabel(sliceProxyLiveWindow(jittered)), "近 30 分钟");
+  const shortRun = Array.from({ length: 60 }, (_, i) => ({ at: 1_700_000_000_000 + i * 2000, up: 1, down: 2 }));
+  assert.equal(sliceProxyLiveWindow(shortRun).length, 60);
+  assert.equal(rateSpanLabel(sliceProxyLiveWindow(shortRun)), "近 2 分钟");
   assert.match(render(DualAreaChart, { downSeries:[], upSeries:[] }), /暂无采样/);
   for (const [chart, props] of [
     [DualAreaChart, { downSeries:[1], upSeries:[4], height:120 }],

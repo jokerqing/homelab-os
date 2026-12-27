@@ -107,13 +107,30 @@ export function cleanPolicyGroupName(name: string): string {
   return stripped || name;
 }
 
+export const PROXY_LIVE_WINDOW_MS = 30 * 60 * 1000;
+
+export function sliceProxyLiveWindow<T extends { at: number }>(
+  samples: T[],
+  windowMs = PROXY_LIVE_WINDOW_MS,
+): T[] {
+  if (samples.length <= 1) return samples;
+  const latestAt = samples[samples.length - 1].at;
+  if (!Number.isFinite(latestAt) || latestAt <= 0) return samples;
+  const cutoff = latestAt - windowMs;
+  let firstIdx = 0;
+  while (firstIdx < samples.length - 1 && samples[firstIdx].at < cutoff) {
+    firstIdx++;
+  }
+  return firstIdx === 0 ? samples : samples.slice(firstIdx);
+}
+
 /**
- * Derive HH:MM:SS start clock label in Asia/Shanghai for the live rate window (from oldest sample or sampledAt - 40m).
+ * Derive HH:MM:SS start clock label in Asia/Shanghai for the live rate window (from oldest sample or sampledAt - 30m).
  */
 export function formatChartStartClock(samples: Array<{ at: number }>, sampledAt?: number): string {
   const firstAt = samples.length > 0 && Number.isFinite(samples[0].at) && samples[0].at > 0 ? samples[0].at : 0;
   const fallbackBase = sampledAt && Number.isFinite(sampledAt) && sampledAt > 0 ? sampledAt : Date.now();
-  const ts = firstAt > 0 ? firstAt : fallbackBase - 40 * 60 * 1000;
+  const ts = firstAt > 0 ? firstAt : fallbackBase - PROXY_LIVE_WINDOW_MS;
   return formatClock(ts);
 }
 

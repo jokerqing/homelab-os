@@ -40,6 +40,7 @@ import {
   formatPeakMbpsLabel,
   isDirectTarget,
   requestPolicyGroupFocus,
+  sliceProxyLiveWindow,
   sortPolicyGroupsByLatencyAsc,
   windowTotals,
   type ProxySubTab,
@@ -620,6 +621,7 @@ function ProxyOverviewMobile({
             upSeries={proxyUpSeries}
             xLabels={[]}
             height={108}
+            stretch
             timeLabels={proxyTimeLabels}
           />
         </div>
@@ -766,9 +768,10 @@ export function ProxyOverviewTab({
   const analytics = totals ? reportState.data : null;
 
   const protocolBreakdown = useMemo(() => computeProtocolBreakdown(snap.flows), [snap.flows]);
-  const proxyDownSeries = useMemo(() => snap.mihomo.proxyRates.map((r) => (r.down * 8) / 1e6), [snap.mihomo.proxyRates]);
-  const proxyUpSeries = useMemo(() => snap.mihomo.proxyRates.map((r) => (r.up * 8) / 1e6), [snap.mihomo.proxyRates]);
-  const proxyTimeLabels = useMemo(() => snap.mihomo.proxyRates.map((r) => formatClock(r.at)), [snap.mihomo.proxyRates]);
+  const liveProxyRates = useMemo(() => sliceProxyLiveWindow(snap.mihomo.proxyRates), [snap.mihomo.proxyRates]);
+  const proxyDownSeries = useMemo(() => liveProxyRates.map((r) => (r.down * 8) / 1e6), [liveProxyRates]);
+  const proxyUpSeries = useMemo(() => liveProxyRates.map((r) => (r.up * 8) / 1e6), [liveProxyRates]);
+  const proxyTimeLabels = useMemo(() => liveProxyRates.map((r) => formatClock(r.at)), [liveProxyRates]);
   const selectionMap = useMemo(
     () => new Map(snap.proxyGroups.map((g) => [g.name, g.selected])),
     [snap.proxyGroups],
@@ -778,10 +781,10 @@ export function ProxyOverviewTab({
     const primary = snap.proxyGroups.filter((g) => !isInternalOrAutoGroup(g));
     return sortPolicyGroupsByLatencyAsc(primary.length > 0 ? primary : snap.proxyGroups, selectionMap, nodeMap);
   }, [snap.proxyGroups, selectionMap, nodeMap]);
-  const liveSpanLabel = rateSpanLabel(snap.mihomo.proxyRates) || tr("近 40 分钟");
+  const liveSpanLabel = rateSpanLabel(liveProxyRates) || tr("近 30 分钟");
   const chartStartClock = useMemo(
-    () => formatChartStartClock(snap.mihomo.proxyRates, snap.sampledAt),
-    [snap.mihomo.proxyRates, snap.sampledAt],
+    () => formatChartStartClock(liveProxyRates, snap.sampledAt),
+    [liveProxyRates, snap.sampledAt],
   );
   const peakUpMbps = useMemo(
     () => (proxyUpSeries.length > 0 ? Math.max(...proxyUpSeries.filter(Number.isFinite), 0) : -1),
@@ -923,6 +926,7 @@ export function ProxyOverviewTab({
               upSeries={proxyUpSeries}
               xLabels={[]}
               height={164}
+              stretch
               timeLabels={proxyTimeLabels}
             />
           </div>

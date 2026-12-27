@@ -2097,7 +2097,7 @@ export const EN: Record<string, string> = {
   "实时代理 {0}": "Live proxy {0}",
   "访问地区": "Visited regions",
   "热门排行切换": "Switch top list",
-  "近 40 分钟": "Last 40 min",
+  "近 30 分钟": "Last 30 min",
   "实时 {0}": "Live {0}",
   // features/proxy/ProxyPolicyTab.tsx
   "本地出口": "Local exit",
